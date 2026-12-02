@@ -1,4 +1,4 @@
-import type { Getter, WritableAtom } from 'jotai/vanilla'
+import type { Atom, Getter, PrimitiveAtom, WritableAtom } from 'jotai/vanilla'
 import type {
   ContextAtom,
   ContextAtoms,
@@ -170,9 +170,56 @@ type MachineAtom<
   Events extends EventMap,
   Context extends ContextData,
 > = WritableAtom<State, DispatchArgs<Events>, State> & {
+  // The primitive state atom. Writing it directly jumps to a state without
+  // going through a transition.
+  stateAtom: PrimitiveAtom<State>
   contextAtom: ContextAtom<Context>
   contextAtoms: ContextAtoms<Context>
   dispatch: WritableAtom<State, DispatchArgsWithContext<Events, Context>, State>
+  // Derived helpers that read the machine from a store.
+  matches: (states: State | State[]) => Atom<boolean>
+  select: <R>(fn: (state: State, context: Context) => R) => Atom<R>
+}
+
+// Minimal structural view of a Jotai vanilla store. Using the shape rather
+// than `ReturnType<typeof createStore>` keeps the public type free of Jotai's
+// internal store revisions.
+type Store = {
+  get: <Value>(atom: Atom<Value>) => Value
+  set: <Value, Args extends unknown[], Result>(
+    atom: WritableAtom<Value, Args, Result>,
+    ...args: Args
+  ) => Result
+  sub: (atom: Atom<unknown>, listener: () => void) => () => void
+}
+
+type CreateActorStoreOptions<C extends ContextData> = {
+  store: Store
+  context?: ContextAtoms<Partial<C>>
+}
+
+type ActorSnapshot<State, Context extends ContextData> = {
+  state: State
+  // `prev` and `event` are only populated for actor-mediated dispatches.
+  // Direct writes to `stateAtom` leave them `undefined`.
+  prev: State | undefined
+  event: EventName | undefined
+  context: Context
+}
+
+type ActorListener<State, Context extends ContextData> = (
+  snapshot: ActorSnapshot<State, Context>
+) => void
+
+type Actor<State, Events extends EventMap, Context extends ContextData> = {
+  dispatch: (...args: DispatchArgsWithContext<Events, Context>) => State
+  getState: () => State
+  getContext: () => Context
+  matches: (states: State | State[]) => boolean
+  subscribe: (listener: ActorListener<State, Context>) => () => void
+  stateAtom: PrimitiveAtom<State>
+  contextAtom: ContextAtom<Context>
+  contextAtoms: ContextAtoms<Context>
 }
 
 export type {
@@ -194,6 +241,11 @@ export type {
   ExtractEvent,
   CreateMachineOptions,
   CreateActorOptions,
+  CreateActorStoreOptions,
+  ActorSnapshot,
+  ActorListener,
+  Actor,
+  Store,
   MachineAtom,
   Machine,
 }
