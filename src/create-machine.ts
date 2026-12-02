@@ -1,10 +1,12 @@
 import { atom } from 'jotai/vanilla'
+import type { Getter } from 'jotai/vanilla'
 
 import type {
   ContextData,
   CreateActorOptions,
   CreateMachineOptions,
   EventName,
+  Machine,
   MachineAtom,
   MachineStatePrimitive,
   Transitions,
@@ -22,7 +24,7 @@ const createMachine =
     initialState: State,
     transitions: Transitions<State, Event>,
     createOptions: CreateMachineOptions<Context> = {}
-  ) =>
+  ): Machine<State, Event, Context> =>
   (actorOptions: CreateActorOptions<Context> = {}) => {
     const stateAtom = atom<State>(initialState)
     const [contextAtom, contextAtoms] = machineContextAtom(
@@ -35,9 +37,11 @@ const createMachine =
       (get, set, event: Event, partialContext?: Partial<Context>) => {
         const currentState = get(stateAtom)
         const transition = transitions[currentState as string | symbol]
-        const nextState = (transition?.[event] ?? transitions[ALL]?.[event]) as
-          | State
-          | undefined
+        const candidate = transition?.[event] ?? transitions[ALL]?.[event]
+        const nextState: State | undefined =
+          typeof candidate === 'function'
+            ? (candidate as (get: Getter) => State)(get)
+            : (candidate as State | undefined)
 
         if (nextState !== undefined) {
           set(stateAtom, nextState)

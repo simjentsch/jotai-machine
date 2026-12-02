@@ -4,6 +4,7 @@
     "target": "es2019",
     "declaration": true,
     "outDir": "./dist",
+    "skipLibCheck": true,
     "types": ["vitest/globals"]
   },
   "include": [
