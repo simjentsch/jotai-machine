@@ -1,32 +1,214 @@
 # jotai-machine
 
-A simple state machine based on Jotai atoms.
+A simple, fully-typed state machine built on [Jotai](https://jotai.org) atoms.
 
-## Actor API
+Define states and transitions, dispatch typed events, branch on payloads and
+context with guards, and read everything through plain atoms. Ships with a
+small actor API for when you don't want to hand-roll subscriptions.
 
-`createActor` wraps a machine in a store-scoped actor so consumers don't have to
-hand-roll subscriptions or derive "is it in state X".
+- Standalone machines infer the state union, event keys, payload types, and
+  context shape from the definition.
+- Transitions can branch on the event payload, on context, or both.
+- State transitions are pure commits. Trigger side effects by subscribing.
+- No React requirement; works with `jotai/vanilla` and any Jotai store.
+
+## Install
+
+```sh
+npm install jotai-machine jotai
+```
+
+`jotai` is a peer dependency.
+
+## Quick start
+
+`createMachine` returns a factory. Call it to build a machine instance that
+lives in a store.
+
+```ts
+import { createStore } from 'jotai/vanilla'
+import { createMachine } from 'jotai-machine'
+
+const machine = createMachine('idling', {
+  idling: { SPEED_UP: 'slow' },
+  slow: { SPEED_UP: 'fast', SLOW_DOWN: 'idling' },
+  fast: { SLOW_DOWN: 'slow' },
+})
+
+const store = createStore()
+const machineAtom = machine()
+
+store.get(machineAtom) // 'idling'
+
+store.set(machineAtom, 'SPEED_UP')
+store.get(machineAtom) // 'slow'
+```
+
+Events that are not defined for the current state (or unknown states) are
+ignored and leave the state unchanged. The machine atom read value is the
+current state, and its writable value is the event to dispatch.
+
+## Typed event payloads
+
+Type the second argument of a transition resolver to give an event a payload.
+The payload type flows to `store.set` and to `createActor().dispatch`.
+
+```ts
+const machine = createMachine('idling', {
+  idling: {
+    SPEED_UP: (get, payload: { by: number }, context) =>
+      payload.by >= 10 ? 'fast' : 'slow',
+  },
+  slow: { SPEED_UP: 'fast', SLOW_DOWN: 'idling' },
+  fast: { SLOW_DOWN: 'slow' },
+})
+
+const machineAtom = machine()
+
+store.set(machineAtom, 'SPEED_UP', { by: 20 }) // ok
+store.set(machineAtom, 'SPEED_UP', { by: 'fast' }) // type error
+store.set(machineAtom, 'FLY') // type error: unknown event
+```
+
+Resolvers receive `(get, payload, context)`:
+
+- `get` is Jotai's getter, so a resolver can read other atoms.
+- `payload` is the event payload (typed from your annotation).
+- `context` is the current machine context (read-only).
+
+Return the next state, or `undefined` to ignore the event.
+
+## Guards and payload-driven transitions
+
+A transition value can be:
+
+- a plain target state: `'slow'`
+- a resolver: `(get, payload, context) => 'slow' | undefined`
+- a guard object: `{ target: 'slow', when: (get, payload, context) => boolean }`
+- an array of the above, evaluated in order
+
+The first candidate that resolves wins. For guard objects, `when` must return
+`true`. If no candidate resolves, the event is ignored.
+
+```ts
+const machine = createMachine('start', {
+  start: {
+    CLASSIFY: [
+      {
+        target: 'high',
+        when: (get, payload: { n: number }) => payload.n > 10,
+      },
+      {
+        target: 'low',
+        when: (get, payload: { n: number }) => payload.n > 0,
+      },
+      'none', // fallback when no guard matched
+    ],
+  },
+  high: { RESET: 'start' },
+  low: { RESET: 'start' },
+  none: { RESET: 'start' },
+})
+
+const machineAtom = machine()
+
+store.set(machineAtom, 'CLASSIFY', { n: 20 }) // 'high'
+store.set(machineAtom, 'CLASSIFY', { n: 5 }) // 'low'
+store.set(machineAtom, 'CLASSIFY', { n: -1 }) // 'none'
+```
+
+### The `ALL` fallback state
+
+Export `ALL` and use it as a state key for transitions that apply in any state.
+A state-specific transition for the same event takes precedence over `ALL`.
+
+```ts
+import { ALL, createMachine } from 'jotai-machine'
+
+const machine = createMachine('idling', {
+  [ALL]: { RESET: 'idling' },
+  idling: { SPEED_UP: 'slow' },
+  slow: { SPEED_UP: 'fast', SLOW_DOWN: 'idling' },
+  fast: { SLOW_DOWN: 'slow' },
+})
+
+const machineAtom = machine()
+
+store.set(machineAtom, 'SPEED_UP')
+store.set(machineAtom, 'RESET') // works from any state
+store.get(machineAtom) // 'idling'
+```
+
+## Context
+
+Context is shared, atom-backed data that transitions can read (and guards can
+branch on). Provide a creator with `createMachine`'s options; it runs once per
+machine instance.
 
 ```ts
 import { atom, createStore } from 'jotai/vanilla'
-import { createActor, createMachine } from 'jotai-machine'
+import { createMachine } from 'jotai-machine'
 
 const machine = createMachine(
   'idling',
   {
-    idling: { SPEED_UP: 'slow' },
-    slow: { SPEED_UP: 'fast', SLOW_DOWN: 'idling' },
+    idling: {
+      SPEED_UP: (get, payload: { by: number }, context) =>
+        payload.by >= context.fastSpeed ? 'fast' : 'slow',
+    },
+    slow: { SLOW_DOWN: 'idling' },
     fast: { SLOW_DOWN: 'slow' },
   },
-  { context: () => ({ speed: atom(0) }) }
+  {
+    context: () => ({
+      fastSpeed: atom(100),
+      slowSpeed: atom(50),
+    }),
+  }
 )
+
+const machineAtom = machine()
+
+store.get(machineAtom.contextAtom) // { fastSpeed: 100, slowSpeed: 50 }
+
+// Partial updates are supported.
+store.set(machineAtom.contextAtom, { slowSpeed: 30 })
+```
+
+You can override individual context atoms per machine instance by passing
+`context` to the factory. Keys you pass replace the creator's atoms; missing
+keys keep the creator's default.
+
+```ts
+const custom = machine({ context: { slowSpeed: atom(10) } })
+store.get(custom.contextAtom) // { fastSpeed: 100, slowSpeed: 10 }
+```
+
+The atom instances are exposed for advanced wiring:
+
+```ts
+store.get(machineAtom.contextAtoms.fastSpeed) // 100
+store.set(machineAtom.contextAtoms.fastSpeed, 250)
+```
+
+## Actor API
+
+`createActor` wraps a machine in a store-scoped actor so you don't have to
+hand-roll subscriptions or derive "is it in state X".
+
+```ts
+import { createStore } from 'jotai/vanilla'
+import { createActor, createMachine } from 'jotai-machine'
 
 const store = createStore()
 const actor = createActor(machine, { store })
 
-actor.dispatch('SPEED_UP')
-actor.getState() // 'slow'
-actor.getContext() // { speed: 0 }
+actor.getState() // 'idling'
+actor.getContext() // { fastSpeed: 100, slowSpeed: 50 }
+
+actor.dispatch('SPEED_UP', { by: 20 })
+actor.getState() // 'fast'
+
 actor.matches(['slow', 'fast']) // true
 
 const unsubscribe = actor.subscribe(({ state, prev, event, context }) => {
@@ -34,22 +216,175 @@ const unsubscribe = actor.subscribe(({ state, prev, event, context }) => {
 })
 ```
 
-### Atom-level derived helpers
-
-Both helpers live on the machine atom and read the machine from a store:
+`dispatch` also accepts the same context sugar as the machine atom's
+`dispatch` atom, letting you update context atomically with the event:
 
 ```ts
-const machineAtom = machine()
-
-const isMoving = machineAtom.matches(['slow', 'fast']) // Atom<boolean>
-const label = machineAtom.select((state, context) => `${state}:${context.speed}`)
+actor.dispatch('SPEED_UP', { by: 20 }, { context: { slowSpeed: 30 } })
 ```
 
-### Semantics
+### Subscribe semantics
 
 - `subscribe` reports actor-mediated dispatches and gives you `prev` and
   `event`.
 - Writing `actor.stateAtom` directly through the store reflects in `stateAtom`
   but produces a snapshot without `prev`/`event`.
-- Context atoms are shared by reference: passing one atom instance to multiple
-  actors shares that value. Per-actor data needs per-actor atoms.
+- A dispatch that leaves the state unchanged does not notify subscribers.
+
+### Derived helpers
+
+Derived helpers live on the machine atom and read from a store. They are plain
+Jotai atoms, so you can read them with `store.get` or use them in components.
+
+```ts
+const machineAtom = machine()
+
+const isMoving = machineAtom.matches(['slow', 'fast']) // Atom<boolean>
+const label = machineAtom.select(
+  (state, context) => `${state}:${context.fastSpeed}`
+) // Atom<string>
+
+store.get(isMoving) // false
+store.get(label) // 'idling:100'
+```
+
+### Multiple actors and stores
+
+Each `machine()` call creates an independent machine instance with its own
+state and its own context atoms.
+
+```ts
+const first = createActor(machine, { store })
+const second = createActor(machine, { store })
+
+first.dispatch('SPEED_UP', { by: 20 })
+second.getState() // still 'idling'
+```
+
+Context atoms are shared by reference: passing the same atom instance to
+multiple actors shares that value between them. Per-actor data needs
+per-actor atoms.
+
+```ts
+const sharedSlowSpeed = atom(50)
+
+const first = createActor(machine, {
+  store,
+  context: { slowSpeed: sharedSlowSpeed },
+})
+const second = createActor(machine, {
+  store,
+  context: { slowSpeed: sharedSlowSpeed },
+})
+
+store.set(sharedSlowSpeed, 10)
+first.getContext().slowSpeed // 10
+second.getContext().slowSpeed // 10
+```
+
+## Parallel machines (experimental)
+
+> **Experimental.** `createParallelMachine` is not covered by the 1.0.0
+> stability guarantees. Child event payloads are currently typed as `unknown`,
+> the declaration-order typing is known to be rough, and dispatch semantics
+> may change in a future release. Prefer `createMachine` for production code.
+
+`createParallelMachine` composes several child machines and broadcasts every
+event to all of them. The combined state is an object keyed by child name.
+
+```ts
+import { createMachine, createParallelMachine } from 'jotai-machine'
+
+const motorMachine = createMachine('stopped', {
+  stopped: { START: 'running' },
+  running: { STOP: 'stopped' },
+})
+
+const carMachine = createParallelMachine({
+  speed: speedMachine,
+  motor: motorMachine,
+})
+
+const carAtom = carMachine()
+
+store.set(carAtom, 'START') // broadcast to every child
+store.get(carAtom) // { speed: '...', motor: 'running' }
+store.get(carAtom.atoms.motor) // 'running'
+```
+
+The combined atom exposes `atoms` (per-child machine atoms) and a merged
+`contextAtom`.
+
+## API reference
+
+### Functions
+
+| Export                 | Description                                                                 |
+| ---------------------- | --------------------------------------------------------------------------- |
+| `createMachine`        | Create a machine factory from an initial state, transitions, and options.   |
+| `createActor`          | Wrap a machine in a store-scoped actor.                                     |
+| `createParallelMachine`| Compose child machines into a parallel machine (**experimental**).          |
+| `ALL`                  | Symbol used as a state key for transitions that apply in every state.       |
+
+### `createMachine(initialState, transitions, options?)`
+
+- `initialState`: the starting state.
+- `transitions`: `{ [state]: { [event]: candidate | candidate[] } }`.
+- `options.context`: `() => ({ [key]: WritableAtom })` context creator.
+- Returns a `Machine`: call it with an optional `{ context }` to create a
+  `MachineAtom`.
+
+### `MachineAtom`
+
+A writable atom whose read value is the state and whose write value is the
+event. Additional members:
+
+| Member         | Description                                                        |
+| -------------- | ------------------------------------------------------------------ |
+| `stateAtom`    | Primitive state atom. Writing it jumps straight to a state.        |
+| `contextAtom`  | Writable context atom, updated with a partial context.             |
+| `contextAtoms` | The individual context atoms.                                      |
+| `dispatch`     | Writable atom taking `(event, payload?, { context? })`.            |
+| `matches`      | `(state \| state[]) => Atom<boolean>`.                             |
+| `select`       | `(state, context) => R` mapped to `Atom<R>`.                       |
+
+### `createActor(machine, { store, context? })`
+
+Returns an `Actor` with:
+
+| Member                       | Description                                                      |
+| ---------------------------- | ---------------------------------------------------------------- |
+| `dispatch(event, payload?, opts?)` | Dispatch an event and return the new state.               |
+| `getState()`                 | Current state.                                                   |
+| `getContext()`               | Current context.                                                 |
+| `matches(state \| state[])`  | Whether the current state matches.                               |
+| `subscribe(listener)`        | Subscribe to snapshots; returns an unsubscribe function.         |
+| `stateAtom` / `contextAtom` / `contextAtoms` | The underlying atoms.                          |
+
+### Types
+
+| Export                   | Description                                              |
+| ------------------------ | -------------------------------------------------------- |
+| `Machine` / `MachineAtom`| Machine factory and its atom.                            |
+| `Actor` / `ActorSnapshot` / `ActorListener` | Actor and its subscription types.      |
+| `CreateMachineOptions`   | Options for `createMachine`.                             |
+| `CreateActorOptions`     | Per-instance options for a machine factory.              |
+| `CreateActorStoreOptions`| Options for `createActor`.                               |
+| `ContextData` / `ContextAtoms` / `ContextAtomsCreator` / `ContextAtom` | Context types. |
+| `Transitions` / `TransitionCandidate` / `TransitionGuard` / `TransitionResolver` / `TransitionSpec` / `TransitionArgs` | Transition types. |
+| `StatesOf` / `EventsOf` / `ExtractState` / `ExtractEvent` | Inference helpers.               |
+| `DispatchArgs` / `DispatchOptions` / `DispatchArgsWithContext` | Dispatch argument types.    |
+| `EventName` / `EventMap` / `MachineStatePrimitive` / `Store` | Supporting types.                |
+| `ParallelChildMachines` / `ParallelMachineState` / `ParallelMachineEvent` / `ParallelEventMap` / `ParallelMachineAtoms` / `ParallelMachineAtom` | Experimental parallel types. |
+
+## Scripts
+
+```sh
+npm test      # run the test suite
+npm run build # type-check and build the library
+npm run lint  # lint the source
+```
+
+## License
+
+MIT
