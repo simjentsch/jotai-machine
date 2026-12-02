@@ -127,14 +127,25 @@ const createMachine =
       }
     )
 
+    const matches = (states: State | State[]) => {
+      const candidates = Array.isArray(states) ? states : [states]
+      return atom((get) => candidates.includes(get(stateAtom)))
+    }
+
+    const select = <R>(fn: (state: State, context: Context) => R) =>
+      atom((get) => fn(get(stateAtom), get(contextAtom)))
+
     const transitionAtom = transitionAtomBase as unknown as MachineAtom<
       State,
       EventsOf<T>,
       Context
     >
 
+    transitionAtom.stateAtom = stateAtom
     transitionAtom.contextAtom = contextAtom
     transitionAtom.contextAtoms = contextAtoms
+    transitionAtom.matches = matches
+    transitionAtom.select = select
     transitionAtom.dispatch = dispatchAtom as WritableAtom<
       State,
       DispatchArgsWithContext<EventsOf<T>, Context>,
