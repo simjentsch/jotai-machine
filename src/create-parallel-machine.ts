@@ -10,6 +10,15 @@ import {
   ParallelMachineState,
 } from './types'
 
+/**
+ * Create a parallel machine that composes several child machines and
+ * broadcasts every dispatched event to all of them.
+ *
+ * @experimental Parallel machines are not covered by the 1.0.0 stability
+ * guarantees. The API, typing (child event payloads currently widen to
+ * `unknown`), and dispatch semantics may change in a future release. Prefer
+ * `createMachine` for production code.
+ */
 const createParallelMachine =
   <
     const Context extends ContextData,
