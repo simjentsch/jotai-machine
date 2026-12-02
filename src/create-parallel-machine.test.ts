@@ -126,7 +126,8 @@ test('Ignore unknown states', () => {
   const carMachineAtom = parallelMachine()
 
   const initialState = store.get(carMachineAtom)
-  store.set(carMachineAtom, 'FLY')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  store.set(carMachineAtom, 'FLY' as any)
   expect(store.get(carMachineAtom)).toBe(initialState)
 })
 

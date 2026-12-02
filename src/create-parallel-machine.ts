@@ -52,7 +52,8 @@ const createParallelMachine =
         acc[key] = atom(
           (get) => get(childAtom),
           (_get, set, event: unknown) => {
-            set(combinedAtom, event)
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            set(combinedAtom, event as any)
           }
         )
         acc[key].contextAtom = childAtom.contextAtom
