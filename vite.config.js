@@ -25,6 +25,7 @@ export default defineConfig({
     dts({
       tsconfigPath: './tsconfig.json',
       exclude: ['src/**/*.test.ts'],
+      rollupTypes: true,
     }),
   ],
 })
