@@ -1,4 +1,4 @@
-import type { Atom, WritableAtom } from 'jotai/vanilla'
+import type { Getter, WritableAtom } from 'jotai/vanilla'
 import type {
   ContextAtom,
   ContextAtoms,
@@ -15,7 +15,7 @@ type Machine<State, Event, Context extends ContextData> = (
 
 type TransitionsObj<T extends MachineStatePrimitive, E extends EventName> = {
   [state in T as string | symbol]: {
-    [event in E]?: T | ((get: (atom: (atom: Atom<T>) => T) => T) => T)
+    [event in E]?: T | ((get: Getter) => T)
   }
 }
 
@@ -32,13 +32,17 @@ type CreateActorOptions<C extends ContextData> = {
   context?: ContextAtoms<Partial<C>>
 }
 
-// Extract the state type from a WritableAtom
-type ExtractState<T, C extends ContextData> =
-  T extends Machine<infer State, unknown, C> ? State : never
+// Extract the state type from a machine factory. Matching the other slots
+// with `never`/`any` keeps the conditional from collapsing to `never` when
+// the machine is generic: `unknown` in the event slot is what broke it.
+type ExtractState<T> =
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  T extends Machine<infer State, never, any> ? State : never
 
-// Extract the event type from a WritableAtom
-type ExtractEvent<T, C extends ContextData> =
-  T extends Machine<unknown, infer Event, C> ? Event : never
+// Extract the event type from a machine factory.
+type ExtractEvent<T> =
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  T extends Machine<unknown, infer Event, any> ? Event : never
 
 type MachineAtom<State, Event, Context extends ContextData> = WritableAtom<
   State,

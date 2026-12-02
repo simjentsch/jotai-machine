@@ -1,5 +1,7 @@
 import { atom, createStore } from 'jotai/vanilla'
+import { expectTypeOf } from 'vitest'
 import { ALL, createMachine } from './create-machine'
+import type { ExtractEvent, ExtractState } from './types'
 
 let store: ReturnType<typeof createStore>
 
@@ -198,4 +200,62 @@ test('Override context partially in actor options', () => {
     slowSpeed: 80,
   })
   expect(store.get(fastSpeedAtom)).toBe(500)
+})
+
+test('Infers the state union, event keys and context keys', () => {
+  const machine = createMachine(
+    'off',
+    {
+      off: { START: 'running' },
+      running: { STOP: 'off', REVERSE: 'reversing' },
+      reversing: { STOP: 'off' },
+    },
+    {
+      context: () => ({
+        speed: atom(0),
+      }),
+    }
+  )
+
+  type State = ExtractState<typeof machine>
+  type Event = ExtractEvent<typeof machine>
+
+  expectTypeOf<State>().toEqualTypeOf<'off' | 'running' | 'reversing'>()
+  expectTypeOf<Event>().toEqualTypeOf<'START' | 'STOP' | 'REVERSE'>()
+
+  const machineAtom = machine()
+
+  expectTypeOf(store.get(machineAtom.contextAtom)).toEqualTypeOf<{
+    speed: number
+  }>()
+
+  // The event and the partial context are both typed at the call site, with no
+  // casts or `any`.
+  store.set(machineAtom, 'START', { speed: 10 })
+  expect(store.get(machineAtom)).toBe('running')
+})
+
+test('Resolve a transition callback with the Jotai getter', () => {
+  const thresholdAtom = atom(5)
+
+  const machine = createMachine('cold', {
+    cold: {
+      HEAT: (get) => (get(thresholdAtom) > 0 ? 'hot' : 'cold'),
+    },
+    hot: {
+      COOL: 'cold',
+    },
+  })
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'HEAT')
+  expect(store.get(machineAtom)).toBe('hot')
+
+  store.set(machineAtom, 'COOL')
+  expect(store.get(machineAtom)).toBe('cold')
+
+  store.set(thresholdAtom, -1)
+  store.set(machineAtom, 'HEAT')
+  expect(store.get(machineAtom)).toBe('cold')
 })

@@ -12,14 +12,14 @@ import {
 
 const createParallelMachine =
   <
-    const TChildMachines extends ParallelChildMachines<Context>,
     const Context extends ContextData,
+    const TChildMachines extends ParallelChildMachines<Context>,
   >(
     childMachines: TChildMachines
   ) =>
   (actorOptions: CreateActorOptions<Context> = {}) => {
-    type State = ExtractState<TChildMachines[keyof TChildMachines], Context>
-    type Event = ExtractEvent<TChildMachines[keyof TChildMachines], Context>
+    type State = ExtractState<TChildMachines[keyof TChildMachines]>
+    type Event = ExtractEvent<TChildMachines[keyof TChildMachines]>
     const childAtoms = Object.entries(childMachines).reduce(
       (acc, [key, machine]) => {
         acc[key] = machine({
