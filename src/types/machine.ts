@@ -12,62 +12,95 @@ type EventName = string | symbol
 // A map of event name to payload type, derived from the transitions.
 type EventMap = Record<EventName, unknown>
 
-// Arguments handed to a transition resolver or guard.
-type TransitionArgs<Payload, Context = unknown> = {
-  get: Getter
-  context: Readonly<Context>
-  payload: Payload
-}
+// Positional arguments handed to a transition resolver or guard, mirroring
+// Jotai's read/write signatures.
+type TransitionArgs<Payload, Context = unknown> = [
+  get: Getter,
+  payload: Payload,
+  context: Readonly<Context>,
+]
 
 type TransitionResolver<State, Context, Payload> = (
-  args: TransitionArgs<Payload, Context>
+  get: Getter,
+  payload: Payload,
+  context: Readonly<Context>
 ) => State | undefined
 
-type TransitionGuard<State, Payload, Context = unknown> = {
+type TransitionGuard<State, Context, Payload> = {
   target: State
-  when?: (args: TransitionArgs<Payload, Context>) => boolean
+  when?: (get: Getter, payload: Payload, context: Readonly<Context>) => boolean
 }
 
 type TransitionCandidate<State, Context, Payload> =
   | State
   | TransitionResolver<State, Context, Payload>
-  | TransitionGuard<State, Payload, Context>
+  | TransitionGuard<State, Context, Payload>
 
 type TransitionSpec<State, Context, Payload> =
   | TransitionCandidate<State, Context, Payload>
   | ReadonlyArray<TransitionCandidate<State, Context, Payload>>
 
-// The transitions argument is typed loosely and then intersected with the exact
-// literal object, so the payload type can be read back out of the resolver and
-// guard signatures (see `EventsOf`).
+// The transitions argument is typed loosely so `get` and `context` are
+// contextually typed while the payload type is read back out of the resolver
+// and guard signatures (see `EventsOf`). A `const` type parameter keeps the
+// target literals narrow so the state union stays precise.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type AnyTransitionArgs = { get: Getter; context: any; payload: any }
+type ResolverInput<Context> = (
+  get: Getter,
+  payload: any,
+  context: Readonly<Context>
+) => MachineStatePrimitive | undefined
+
+type CandidateInput<Context> =
+  | MachineStatePrimitive
+  | ResolverInput<Context>
+  | {
+      target: MachineStatePrimitive
+      when?: (get: Getter, payload: any, context: Readonly<Context>) => boolean
+    }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-type CandidateInput<State> =
-  | State
-  | ((args: AnyTransitionArgs) => State | undefined)
-  | { target: State; when?: (args: AnyTransitionArgs) => boolean }
+type SpecInput<Context> =
+  | CandidateInput<Context>
+  | ReadonlyArray<CandidateInput<Context>>
 
-type SpecInput<State> =
-  | CandidateInput<State>
-  | ReadonlyArray<CandidateInput<State>>
-
-type TransitionsInput<State> = {
+type TransitionsInput<Context> = {
   [state: string | symbol]: {
-    [event: string | symbol]: SpecInput<State>
+    [event: string | symbol]: SpecInput<Context>
   }
 }
 
-type Transitions<State extends MachineStatePrimitive> = TransitionsInput<State>
+type Transitions<Context extends ContextData> = TransitionsInput<Context>
 
-type PayloadFromArgs<A> = A extends { payload: infer P } ? P : never
+type CandidateState<C> = C extends (
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  get: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  context: any
+) => infer R
+  ? NonNullable<R>
+  : C extends { target: infer S }
+    ? S
+    : C
 
-type CandidatePayload<C> = C extends { when: (args: infer A) => boolean }
-  ? PayloadFromArgs<A>
-  : C extends (args: infer A) => unknown
-    ? PayloadFromArgs<A>
+type SpecState<S> =
+  S extends ReadonlyArray<infer C> ? CandidateState<C> : CandidateState<S>
+
+type StatesOf<T> = {
+  [K in keyof T]: { [E in keyof T[K]]: SpecState<T[K][E]> }[keyof T[K]]
+}[keyof T]
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type CandidatePayload<C> = C extends {
+  when: (get: any, payload: infer P, context: any) => boolean
+}
+  ? P
+  : C extends (get: any, payload: infer P, context: any) => unknown
+    ? P
     : never
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 type SpecPayload<S> =
   S extends ReadonlyArray<infer C> ? CandidatePayload<C> : CandidatePayload<S>
@@ -152,6 +185,7 @@ export type {
   TransitionCandidate,
   TransitionSpec,
   Transitions,
+  StatesOf,
   EventsOf,
   DispatchArgs,
   DispatchOptions,

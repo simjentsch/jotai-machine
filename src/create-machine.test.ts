@@ -1,8 +1,7 @@
 import { atom, createStore } from 'jotai/vanilla'
-import type { Getter } from 'jotai/vanilla'
 import { expectTypeOf } from 'vitest'
 import { ALL, createMachine } from './create-machine'
-import type { ExtractEvent, ExtractState, TransitionArgs } from './types'
+import type { ExtractEvent, ExtractState } from './types'
 
 let store: ReturnType<typeof createStore>
 
@@ -208,6 +207,7 @@ test('A payload no longer writes context', () => {
 
   // The second write argument is an event payload now. `SPEED_UP` has no
   // payload, and this no longer touches the context.
+  // @ts-expect-error SPEED_UP takes no payload
   store.set(speedMachineAtom, 'SPEED_UP', { slowSpeed: 30 })
 
   expect(store.get(speedMachineAtom)).toBe('slow')
@@ -251,7 +251,7 @@ test('Infers the state union, event keys and context keys', () => {
 test('Infers the payload type from the transition resolver', () => {
   const machine = createMachine('idling', {
     idling: {
-      SPEED_UP: ({ payload }: { payload: { by: number } }) =>
+      SPEED_UP: (get, payload: { by: number }) =>
         payload.by >= 10 ? 'fast' : 'slow',
     },
     slow: { SLOW_DOWN: 'idling' },
@@ -283,11 +283,7 @@ test('Resolve a transition with get and context', () => {
     'cold',
     {
       cold: {
-        HEAT: ({
-          get,
-          payload,
-          context,
-        }: TransitionArgs<{ by: number }, { limit: number }>) =>
+        HEAT: (get, payload: { by: number }, context) =>
           payload.by + get(thresholdAtom) > context.limit ? 'hot' : 'cold',
       },
       hot: { COOL: 'cold' },
@@ -319,11 +315,11 @@ test('Pick the first matching guard, then fall back to a plain target', () => {
       CLASSIFY: [
         {
           target: 'high',
-          when: ({ payload }: { payload: { n: number } }) => payload.n > 10,
+          when: (get, payload: { n: number }) => payload.n > 10,
         },
         {
           target: 'low',
-          when: ({ payload }: { payload: { n: number } }) => payload.n > 0,
+          when: (get, payload: { n: number }) => payload.n > 0,
         },
         'none',
       ],
@@ -353,8 +349,7 @@ test('Guards that do not match leave the state unchanged', () => {
       UNLOCK: [
         {
           target: 'unlocked',
-          when: ({ payload }: { payload: { key: string } }) =>
-            payload.key === 'ok',
+          when: (get, payload: { key: string }) => payload.key === 'ok',
         },
       ],
     },
@@ -373,7 +368,7 @@ test('Guards that do not match leave the state unchanged', () => {
 test('Resolvers returning undefined leave the state unchanged', () => {
   const machine = createMachine('waiting', {
     waiting: {
-      TRY: ({ payload }: { payload: { ready: boolean } }) =>
+      TRY: (get, payload: { ready: boolean }) =>
         payload.ready ? 'ready' : undefined,
     },
     ready: {},
@@ -405,7 +400,7 @@ test('Set context alongside a dispatch with the dispatch sugar', () => {
     'idling',
     {
       idling: {
-        SPEED_UP: ({ payload }: { payload: { by: number } }) =>
+        SPEED_UP: (get, payload: { by: number }) =>
           payload.by >= 10 ? 'fast' : 'slow',
       },
       slow: { SPEED_UP: 'fast', SLOW_DOWN: 'idling' },
@@ -445,8 +440,7 @@ test('Resolve a transition callback with the Jotai getter', () => {
 
   const machine = createMachine('cold', {
     cold: {
-      HEAT: ({ get }: { get: Getter }) =>
-        get(thresholdAtom) > 0 ? 'hot' : 'cold',
+      HEAT: (get) => (get(thresholdAtom) > 0 ? 'hot' : 'cold'),
     },
     hot: {
       COOL: 'cold',

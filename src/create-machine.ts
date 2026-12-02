@@ -12,30 +12,26 @@ import type {
   Machine,
   MachineAtom,
   MachineStatePrimitive,
+  StatesOf,
   Transitions,
 } from './types'
 import { machineContextAtom } from './utils/machine-context-atom'
 
 const ALL = Symbol('ALL')
 
-type ResolveArgs<Context> = {
-  get: Getter
-  context: Readonly<Context>
-  payload: unknown
-}
-
 const createMachine =
   <
-    State extends MachineStatePrimitive,
-    T extends Transitions<State>,
+    Initial extends MachineStatePrimitive,
     Context extends ContextData = Record<string, never>,
+    const T extends Transitions<Context> = Transitions<Context>,
   >(
-    initialState: State,
-    transitions: T & Transitions<State>,
+    initialState: Initial,
+    transitions: T,
     createOptions: CreateMachineOptions<Context> = {}
-  ): Machine<State, EventsOf<T>, Context> =>
+  ): Machine<Initial | StatesOf<T>, EventsOf<T>, Context> =>
   (actorOptions: CreateActorOptions<Context> = {}) => {
-    const stateTable = transitions as Transitions<State>
+    type State = Initial | StatesOf<T>
+    const stateTable = transitions as Transitions<Context>
     const stateAtom = atom<State>(initialState)
     const [contextAtom, contextAtoms] = machineContextAtom(
       createOptions.context,
@@ -46,7 +42,11 @@ const createMachine =
       candidate: unknown
     ): candidate is {
       target: State
-      when?: (args: ResolveArgs<Context>) => boolean
+      when?: (
+        get: Getter,
+        payload: unknown,
+        context: Readonly<Context>
+      ) => boolean
     } =>
       typeof candidate === 'object' &&
       candidate !== null &&
@@ -54,15 +54,21 @@ const createMachine =
 
     const resolveCandidate = (
       candidate: unknown,
-      args: ResolveArgs<Context>
+      get: Getter,
+      payload: unknown,
+      context: Readonly<Context>
     ): State | undefined => {
       if (typeof candidate === 'function') {
-        return (candidate as (a: ResolveArgs<Context>) => State | undefined)(
-          args
-        )
+        return (
+          candidate as (
+            get: Getter,
+            payload: unknown,
+            context: Readonly<Context>
+          ) => State | undefined
+        )(get, payload, context)
       }
       if (isGuard(candidate)) {
-        if (!candidate.when || candidate.when(args)) {
+        if (!candidate.when || candidate.when(get, payload, context)) {
           return candidate.target
         }
         return undefined
@@ -72,11 +78,13 @@ const createMachine =
 
     const resolveSpec = (
       spec: unknown,
-      args: ResolveArgs<Context>
+      get: Getter,
+      payload: unknown,
+      context: Readonly<Context>
     ): State | undefined => {
       const candidates = Array.isArray(spec) ? spec : [spec]
       for (const candidate of candidates) {
-        const nextState = resolveCandidate(candidate, args)
+        const nextState = resolveCandidate(candidate, get, payload, context)
         if (nextState !== undefined) {
           return nextState
         }
@@ -94,11 +102,7 @@ const createMachine =
         const currentState = get(stateAtom)
         const transition = stateTable[currentState as string | symbol]
         const spec = transition?.[event] ?? stateTable[ALL]?.[event]
-        const nextState = resolveSpec(spec, {
-          get,
-          context: get(contextAtom),
-          payload,
-        })
+        const nextState = resolveSpec(spec, get, payload, get(contextAtom))
 
         if (nextState !== undefined) {
           set(stateAtom, nextState)
