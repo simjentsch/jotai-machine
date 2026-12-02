@@ -202,6 +202,21 @@ test('Override context partially in actor options', () => {
   expect(store.get(fastSpeedAtom)).toBe(500)
 })
 
+test('A payload no longer writes context', () => {
+  const speedMachineAtom = speedMachine()
+
+  // The second write argument is an event payload now. `SPEED_UP` has no
+  // payload, and this no longer touches the context.
+  // @ts-expect-error SPEED_UP takes no payload
+  store.set(speedMachineAtom, 'SPEED_UP', { slowSpeed: 30 })
+
+  expect(store.get(speedMachineAtom)).toBe('slow')
+  expect(store.get(speedMachineAtom.contextAtom)).toEqual({
+    fastSpeed: 100,
+    slowSpeed: 50,
+  })
+})
+
 test('Infers the state union, event keys and context keys', () => {
   const machine = createMachine(
     'off',
@@ -229,10 +244,195 @@ test('Infers the state union, event keys and context keys', () => {
     speed: number
   }>()
 
-  // The event and the partial context are both typed at the call site, with no
-  // casts or `any`.
-  store.set(machineAtom, 'START', { speed: 10 })
+  store.set(machineAtom, 'START')
   expect(store.get(machineAtom)).toBe('running')
+})
+
+test('Infers the payload type from the transition resolver', () => {
+  const machine = createMachine('idling', {
+    idling: {
+      SPEED_UP: (get, payload: { by: number }) =>
+        payload.by >= 10 ? 'fast' : 'slow',
+    },
+    slow: { SLOW_DOWN: 'idling' },
+    fast: { SLOW_DOWN: 'slow' },
+  })
+
+  type Event = ExtractEvent<typeof machine>
+  expectTypeOf<Event>().toEqualTypeOf<'SPEED_UP' | 'SLOW_DOWN'>()
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'SPEED_UP', { by: 20 })
+  expect(store.get(machineAtom)).toBe('fast')
+
+  store.set(machineAtom, 'SLOW_DOWN')
+  store.set(machineAtom, 'SPEED_UP', { by: 2 })
+  expect(store.get(machineAtom)).toBe('slow')
+
+  // @ts-expect-error wrong payload for SPEED_UP
+  store.set(machineAtom, 'SPEED_UP', { by: 'fast' })
+  // @ts-expect-error unknown event
+  store.set(machineAtom, 'FLY')
+})
+
+test('Resolve a transition with get and context', () => {
+  const thresholdAtom = atom(3)
+
+  const machine = createMachine(
+    'cold',
+    {
+      cold: {
+        HEAT: (get, payload: { by: number }, context) =>
+          payload.by + get(thresholdAtom) > context.limit ? 'hot' : 'cold',
+      },
+      hot: { COOL: 'cold' },
+    },
+    {
+      context: () => ({ limit: atom(5) }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'HEAT', { by: 1 })
+  expect(store.get(machineAtom)).toBe('cold')
+
+  store.set(machineAtom, 'HEAT', { by: 5 })
+  expect(store.get(machineAtom)).toBe('hot')
+
+  store.set(machineAtom, 'COOL')
+  expect(store.get(machineAtom)).toBe('cold')
+
+  store.set(thresholdAtom, -100)
+  store.set(machineAtom, 'HEAT', { by: 5 })
+  expect(store.get(machineAtom)).toBe('cold')
+})
+
+test('Pick the first matching guard, then fall back to a plain target', () => {
+  const machine = createMachine('start', {
+    start: {
+      CLASSIFY: [
+        {
+          target: 'high',
+          when: (get, payload: { n: number }) => payload.n > 10,
+        },
+        {
+          target: 'low',
+          when: (get, payload: { n: number }) => payload.n > 0,
+        },
+        'none',
+      ],
+    },
+    high: { RESET: 'start' },
+    low: { RESET: 'start' },
+    none: { RESET: 'start' },
+  })
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'CLASSIFY', { n: 20 })
+  expect(store.get(machineAtom)).toBe('high')
+
+  store.set(machineAtom, 'RESET')
+  store.set(machineAtom, 'CLASSIFY', { n: 5 })
+  expect(store.get(machineAtom)).toBe('low')
+
+  store.set(machineAtom, 'RESET')
+  store.set(machineAtom, 'CLASSIFY', { n: -1 })
+  expect(store.get(machineAtom)).toBe('none')
+})
+
+test('Guards that do not match leave the state unchanged', () => {
+  const machine = createMachine('locked', {
+    locked: {
+      UNLOCK: [
+        {
+          target: 'unlocked',
+          when: (get, payload: { key: string }) => payload.key === 'ok',
+        },
+      ],
+    },
+    unlocked: { LOCK: 'locked' },
+  })
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'UNLOCK', { key: 'nope' })
+  expect(store.get(machineAtom)).toBe('locked')
+
+  store.set(machineAtom, 'UNLOCK', { key: 'ok' })
+  expect(store.get(machineAtom)).toBe('unlocked')
+})
+
+test('Resolvers returning undefined leave the state unchanged', () => {
+  const machine = createMachine('waiting', {
+    waiting: {
+      TRY: (get, payload: { ready: boolean }) =>
+        payload.ready ? 'ready' : undefined,
+    },
+    ready: {},
+  })
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'TRY', { ready: false })
+  expect(store.get(machineAtom)).toBe('waiting')
+
+  store.set(machineAtom, 'TRY', { ready: true })
+  expect(store.get(machineAtom)).toBe('ready')
+})
+
+test('State-specific transitions take precedence over ALL', () => {
+  const machine = createMachine('a', {
+    [ALL]: { GO: 'all' },
+    a: { GO: 'from-a' },
+  })
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'GO')
+  expect(store.get(machineAtom)).toBe('from-a')
+})
+
+test('Set context alongside a dispatch with the dispatch sugar', () => {
+  const machine = createMachine(
+    'idling',
+    {
+      idling: {
+        SPEED_UP: (get, payload: { by: number }) =>
+          payload.by >= 10 ? 'fast' : 'slow',
+      },
+      slow: { SPEED_UP: 'fast', SLOW_DOWN: 'idling' },
+      fast: { SLOW_DOWN: 'slow' },
+    },
+    {
+      context: () => ({
+        fastSpeed: atom(100),
+        slowSpeed: atom(50),
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(
+    machineAtom.dispatch,
+    'SPEED_UP',
+    { by: 20 },
+    {
+      context: { slowSpeed: 30 },
+    }
+  )
+
+  expect(store.get(machineAtom)).toBe('fast')
+  expect(store.get(machineAtom.contextAtom)).toEqual({
+    fastSpeed: 100,
+    slowSpeed: 30,
+  })
+
+  // @ts-expect-error wrong payload for SPEED_UP
+  store.set(machineAtom.dispatch, 'SPEED_UP', { by: 'fast' })
 })
 
 test('Resolve a transition callback with the Jotai getter', () => {

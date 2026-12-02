@@ -1,6 +1,12 @@
-import { WritableAtom } from 'jotai/vanilla'
-import { ContextAtom, ContextData } from './context'
-import { ExtractEvent, ExtractState, Machine, MachineAtom } from './machine'
+import type { WritableAtom } from 'jotai/vanilla'
+import type { ContextAtom, ContextData } from './context'
+import type {
+  DispatchArgs,
+  ExtractEvent,
+  ExtractState,
+  Machine,
+  MachineAtom,
+} from './machine'
 
 type ParallelChildMachines<Context extends ContextData> = Record<
   string,
@@ -16,13 +22,21 @@ type ParallelMachineState<
   [K in keyof TChildMachines]: ExtractState<TChildMachines[K]>
 }
 
-// Helper type for the parallel machine events
+// Helper type for the union of child machine events
 type ParallelMachineEvent<
   TChildMachines extends ParallelChildMachines<Context>,
   Context extends ContextData = Record<string, unknown>,
 > = {
   [K in keyof TChildMachines]: ExtractEvent<TChildMachines[K]>
 }[keyof TChildMachines]
+
+// Parallel dispatch accepts any child event, with an untyped payload.
+type ParallelEventMap<
+  TChildMachines extends ParallelChildMachines<Context>,
+  Context extends ContextData = Record<string, unknown>,
+> = {
+  [K in ParallelMachineEvent<TChildMachines, Context>]: unknown
+}
 
 // Helper type for the atoms property
 type ParallelMachineAtoms<
@@ -31,7 +45,7 @@ type ParallelMachineAtoms<
 > = {
   [K in keyof TChildMachines]: MachineAtom<
     ExtractState<TChildMachines[K]>,
-    ParallelMachineEvent<TChildMachines>,
+    ParallelEventMap<TChildMachines, Context>,
     Context
   >
 }
@@ -41,7 +55,7 @@ type ParallelMachineAtom<
   Context extends ContextData = Record<string, unknown>,
 > = WritableAtom<
   ParallelMachineState<TChildMachines>,
-  [ParallelMachineEvent<TChildMachines>],
+  DispatchArgs<ParallelEventMap<TChildMachines, Context>>,
   void
 > & {
   atoms: ParallelMachineAtoms<TChildMachines, Context>
@@ -52,6 +66,7 @@ export type {
   ParallelChildMachines,
   ParallelMachineState,
   ParallelMachineEvent,
+  ParallelEventMap,
   ParallelMachineAtoms,
   ParallelMachineAtom,
 }
