@@ -50,6 +50,11 @@ type ParallelMachineAtoms<
   >
 }
 
+/**
+ * @experimental Parallel machines are not covered by the 1.0.0 stability
+ * guarantees. Child event payloads are currently typed as `unknown` and the
+ * shape may change in a future release.
+ */
 type ParallelMachineAtom<
   TChildMachines extends ParallelChildMachines<Context>,
   Context extends ContextData = Record<string, unknown>,
