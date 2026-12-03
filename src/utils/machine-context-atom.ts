@@ -9,12 +9,13 @@ import { pick } from './pick'
 
 const machineContextAtom = <Context extends ContextData>(
   contextCreator?: ContextAtomsCreator<Context>,
-  actorContext?: ContextAtoms<Partial<Context>>
+  actorContext?: Partial<ContextAtoms<Context>>
 ): [ContextAtom<Context>, ContextAtoms<Context>] => {
-  const machineContextAtoms: ContextAtoms<Context> = contextCreator?.()
-  const machineContextKeys = machineContextAtoms
-    ? Object.keys(machineContextAtoms)
-    : []
+  const machineContextAtoms: ContextAtoms<Context> | undefined =
+    contextCreator?.()
+  const machineContextKeys = (
+    machineContextAtoms ? Object.keys(machineContextAtoms) : []
+  ) as (keyof Context)[]
 
   if (machineContextKeys.length === 0) {
     const emptyContextAtom = atom({}, () => {
@@ -30,16 +31,16 @@ const machineContextAtom = <Context extends ContextData>(
 
   const contextAtom = atom(
     (get) => {
-      const ctx = {} as Context
-      for (const key in contextAtoms) {
-        ctx[key] = get(contextAtoms[key])
+      const ctx: Record<string, unknown> = {}
+      for (const key of machineContextKeys) {
+        ctx[key as string] = get(contextAtoms[key])
       }
-      return ctx
+      return ctx as Context
     },
     (_get, set, newContext: Partial<Context>) => {
-      for (const key in newContext) {
-        if (machineContextAtoms?.[key]) {
-          set(contextAtoms[key], newContext[key] as unknown)
+      for (const key of machineContextKeys) {
+        if (key in newContext) {
+          set(contextAtoms[key], newContext[key] as never)
         }
       }
     }
