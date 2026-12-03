@@ -727,6 +727,63 @@ test('Reducer map rejects unknown event keys', () => {
   )
 })
 
+test('Reducer map can declare a payload the transition does not', () => {
+  const machine = createMachine(
+    'a',
+    // `ADD` is a plain target, so the transition does not type its payload.
+    { a: { ADD: 'a' } },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer: {
+        ADD: (_get, payload: { n: number }, context) => ({
+          total: context.total + payload.n,
+        }),
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  // The payload type flows from the reducer into the dispatch signature.
+  store.set(machineAtom, 'ADD', { n: 3 })
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 3 })
+
+  // @ts-expect-error the reducer declared `{ n: number }`
+  store.set(machineAtom, 'ADD', { n: 'x' })
+})
+
+test('Reducer map mixes transition payloads and reducer payloads', () => {
+  const machine = createMachine(
+    'a',
+    {
+      a: {
+        FROM_TRANSITION: (_get, _payload: { n: number }) => 'a',
+        FROM_REDUCER: 'a',
+      },
+    },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer: {
+        // Payload comes from the transition above.
+        FROM_TRANSITION: (_get, payload, context) => {
+          expectTypeOf(payload).toEqualTypeOf<{ n: number }>()
+          return { total: context.total + payload.n }
+        },
+        // Payload declared here; flows back into dispatch.
+        FROM_REDUCER: (_get, payload: { n: number }, context) => ({
+          total: context.total + payload.n,
+        }),
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'FROM_TRANSITION', { n: 1 })
+  store.set(machineAtom, 'FROM_REDUCER', { n: 2 })
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 3 })
+})
+
 test('Reducer map reduces context per event', () => {
   const machine = createMachine(
     'idle',

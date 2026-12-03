@@ -118,6 +118,51 @@ test('reducer: signup form fields', () => {
   })
 })
 
+test('reducer: signup form fields (types in reducer)', () => {
+  const store = createStore()
+
+  const machine = createMachine(
+    'editing',
+    {
+      editing: {
+        SET_NAME: (_get, _payload)  => 'editing',
+        SET_EMAIL: 'editing',
+        ACCEPT: 'editing',
+        SUBMIT: 'submitting',
+      },
+      submitting: {
+        SUCCEED: 'done',
+        FAIL: 'editing',
+      },
+      done: {},
+    },
+    {
+      context: () => ({
+        name: atom(''),
+        email: atom(''),
+        accepted: atom(false),
+      }),
+      reducer: {
+        SET_NAME: (_get, { name }: { name: string }) => ({ name }),
+        SET_EMAIL: (_get, { email }: { email: string }) => ({ email }),
+        ACCEPT: () => ({ accepted: true }),
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'SET_NAME', { name: 'Ada' })
+  store.set(machineAtom, 'SET_EMAIL', { email: 'ada@example.com' })
+  store.set(machineAtom, 'ACCEPT')
+
+  expect(store.get(machineAtom.contextAtom)).toEqual({
+    name: 'Ada',
+    email: 'ada@example.com',
+    accepted: true,
+  })
+})
+
 // ---------------------------------------------------------------------------
 // 3. Upload: function reducer with `get` reading an external config atom.
 //    Shows the cost of the single-function form: `payload` is `unknown`, so
@@ -320,4 +365,43 @@ test('reducer: playback counters use the transition to skip self-loops', () => {
   store.set(machineAtom, 'ENDED')
   // ended -> ended: a self-loop, no new loop.
   expect(store.get(machineAtom.contextAtom).loopedCount).toBe(1)
+})
+
+// ---------------------------------------------------------------------------
+// 6. Payload declared in the reducer. `TICK` is a plain target, so the
+//    transition does not type its payload. The payload type comes from the
+//    reducer handler instead and flows into dispatch.
+// ---------------------------------------------------------------------------
+
+test('reducer: payload declared in the reducer map', () => {
+  const store = createStore()
+
+  const machine = createMachine(
+    'idle',
+    {
+      idle: { TICK: 'idle' },
+    },
+    {
+      context: () => ({ ticks: atom(0), lastBy: atom('') }),
+      reducer: {
+        TICK: (_get, payload: { by: string }, context) => ({
+          ticks: context.ticks + 1,
+          lastBy: payload.by,
+        }),
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'TICK', { by: 'cron' })
+  expect(store.get(machineAtom.contextAtom)).toEqual({
+    ticks: 1,
+    lastBy: 'cron',
+  })
+
+  // The reducer-declared payload flows into dispatch, so the wrong shape is a
+  // type error. Remove this directive to see it.
+  // @ts-expect-error test wrong input
+  store.set(machineAtom, 'TICK', { by: 123 })
 })

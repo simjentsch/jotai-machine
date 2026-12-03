@@ -284,6 +284,29 @@ const machine = createMachine(
 )
 ```
 
+The payload can be declared on **either** side. If the transition types it, the
+handler gets it for free. If the transition is a plain target (no payload), a
+handler can declare the payload and that type flows back into `dispatch`:
+
+```ts
+const machine = createMachine(
+  'idle',
+  { idle: { TICK: 'idle' } }, // plain target, no payload on the transition
+  {
+    context: () => ({ ticks: atom(0) }),
+    reducer: {
+      // `{ by: string }` is now the payload type of `TICK` for dispatch.
+      TICK: (_get, payload: { by: string }, context) => ({
+        ticks: context.ticks + 1,
+      }),
+    },
+  }
+)
+```
+
+When both declare it, the transition wins; a handler annotation has to stay
+compatible with the transition's payload.
+
 Map handlers receive `(get, payload, context, transition)`. The event name is
 the key, so it is not passed again, and an event with no handler leaves the
 context untouched. `transition` is the same `{ prev, next }` as above.
@@ -499,7 +522,7 @@ Returns an `Actor` with:
 | `CreateActorStoreOptions`                                                                                                                       | Options for `createActor`.                  |
 | `ContextData` / `ContextAtoms` / `ContextAtomsCreator` / `ContextAtom`                                                                          | Context types.                              |
 | `ContextReducer`                                                                                                                                | Machine-level event reducer type.           |
-| `ReducerHandler` / `ReducerMap` / `ReducerInput` / `ReducerTransition`                                                                          | Reducer-map types accepted by `reducer`.    |
+| `ReducerHandler` / `ReducerMap` / `ReducerMapInput` / `ReducerInput` / `ReducerTransition` / `MergeEvents`                                      | Reducer types.                              |
 | `Transitions` / `TransitionCandidate` / `TransitionGuard` / `TransitionResolver` / `TransitionSpec` / `TransitionArgs`                          | Transition types.                           |
 | `StatesOf` / `EventsOf` / `ExtractState` / `ExtractEvent`                                                                                       | Inference helpers.                          |
 | `DispatchArgs` / `DispatchOptions` / `DispatchArgsWithContext`                                                                                  | Dispatch argument types.                    |
