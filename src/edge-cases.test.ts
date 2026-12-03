@@ -362,3 +362,49 @@ describe('reducer edge cases', () => {
     expect(actor.getContext()).toEqual({ count: 1 })
   })
 })
+
+describe('transition assign edge cases', () => {
+  test('an assign result is visible in the actor snapshot on a real change', () => {
+    const machine = createMachine(
+      'a',
+      { a: { GO: { target: 'b', assign: () => ({ count: 5 }) } }, b: {} },
+      { context: () => ({ count: atom(0) }) }
+    )
+    const actor = createActor(machine, { store })
+    const listener = vi.fn()
+    actor.subscribe(listener)
+
+    actor.dispatch('GO')
+
+    expect(listener).toHaveBeenCalledWith({
+      state: 'b',
+      prev: 'a',
+      event: 'GO',
+      context: { count: 5 },
+    })
+  })
+
+  test('assign changes alone do not notify state subscribers', () => {
+    const machine = createMachine(
+      'a',
+      {
+        a: {
+          PING: {
+            target: 'a',
+            assign: (_get, _payload, context) => ({ count: context.count + 1 }),
+          },
+        },
+      },
+      { context: () => ({ count: atom(0) }) }
+    )
+    const actor = createActor(machine, { store })
+    const listener = vi.fn()
+    actor.subscribe(listener)
+
+    // Self-transition: context updates, state does not, so no notification.
+    actor.dispatch('PING')
+
+    expect(listener).not.toHaveBeenCalled()
+    expect(actor.getContext()).toEqual({ count: 1 })
+  })
+})
