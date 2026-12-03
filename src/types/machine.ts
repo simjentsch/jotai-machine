@@ -150,7 +150,7 @@ type CreateMachineOptions<C extends ContextData> = {
 }
 
 type CreateActorOptions<C extends ContextData> = {
-  context?: ContextAtoms<Partial<C>>
+  context?: Partial<ContextAtoms<C>>
 }
 
 // Extract the state type from a machine factory. Matching the other slots
@@ -195,7 +195,7 @@ type Store = {
 
 type CreateActorStoreOptions<C extends ContextData> = {
   store: Store
-  context?: ContextAtoms<Partial<C>>
+  context?: Partial<ContextAtoms<C>>
 }
 
 type ActorSnapshot<State, Context extends ContextData> = {

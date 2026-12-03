@@ -1,7 +1,7 @@
 import { atom, createStore } from 'jotai/vanilla'
 import { machineContextAtom } from './machine-context-atom'
 
-let store
+let store: ReturnType<typeof createStore>
 
 beforeEach(() => {
   store = createStore()
