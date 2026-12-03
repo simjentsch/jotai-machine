@@ -17,6 +17,7 @@ import type {
   ReducerMap,
   ReducerMapInput,
   StatesOf,
+  TransitionAssign,
   Transitions,
 } from './types'
 import { machineContextAtom } from './utils/machine-context-atom'
@@ -65,30 +66,39 @@ const createMachine =
     ): candidate is {
       target: State
       when?: (get: Getter, payload: unknown, context: Readonly<Context>) => boolean
+      assign?: TransitionAssign<Context, unknown>
     } => typeof candidate === 'object' && candidate !== null && 'target' in candidate
+
+    type Resolved = {
+      state: State
+      assign?: TransitionAssign<Context, unknown>
+    }
 
     const resolveCandidate = (
       candidate: unknown,
       get: Getter,
       payload: unknown,
       context: Readonly<Context>
-    ): State | undefined => {
+    ): Resolved | undefined => {
       if (typeof candidate === 'function') {
-        return (
+        const state = (
           candidate as (
             get: Getter,
             payload: unknown,
             context: Readonly<Context>
           ) => State | undefined
         )(get, payload, context)
+        return state === undefined ? undefined : { state }
       }
       if (isGuard(candidate)) {
         if (!candidate.when || candidate.when(get, payload, context)) {
-          return candidate.target
+          return { state: candidate.target, assign: candidate.assign }
         }
         return undefined
       }
-      return candidate as State
+      // A missing spec (unknown event) lands here as `undefined`; keep it as
+      // "no transition" instead of a state.
+      return candidate === undefined ? undefined : { state: candidate as State }
     }
 
     const resolveSpec = (
@@ -96,12 +106,12 @@ const createMachine =
       get: Getter,
       payload: unknown,
       context: Readonly<Context>
-    ): State | undefined => {
+    ): Resolved | undefined => {
       const candidates = Array.isArray(spec) ? spec : [spec]
       for (const candidate of candidates) {
-        const nextState = resolveCandidate(candidate, get, payload, context)
-        if (nextState !== undefined) {
-          return nextState
+        const resolved = resolveCandidate(candidate, get, payload, context)
+        if (resolved !== undefined) {
+          return resolved
         }
       }
       return undefined
@@ -113,20 +123,25 @@ const createMachine =
         const currentState = get(stateAtom)
         const transition = stateTable[currentState as string | symbol]
         const spec = transition?.[event] ?? stateTable[ALL]?.[event]
-        const nextState = resolveSpec(spec, get, payload, get(contextAtom))
+        // Snapshot the pre-event context once so guards, resolvers, the reducer
+        // and the transition's assign all read the same value.
+        const context = get(contextAtom)
+        const resolved = resolveSpec(spec, get, payload, context)
 
-        if (nextState !== undefined) {
-          // The reducer only runs for a taken transition. Guards and resolvers
-          // above read the pre-event context; the partial commits here.
-          const reduced = reducer?.(get, event, payload, get(contextAtom), {
+        if (resolved !== undefined) {
+          // The reducer and the assign only run for a taken transition. Their
+          // partials are folded into a single context write; the transition's
+          // assign wins on colliding keys because it is the more specific one.
+          const reduced = reducer?.(get, event, payload, context, {
             prev: currentState,
-            next: nextState,
+            next: resolved.state,
           })
-          if (reduced) {
-            set(contextAtom, reduced)
+          const assigned = resolved.assign?.(get, payload, context)
+          if (reduced || assigned) {
+            set(contextAtom, { ...reduced, ...assigned })
           }
-          set(stateAtom, nextState)
-          return nextState
+          set(stateAtom, resolved.state)
+          return resolved.state
         }
         return currentState
       }

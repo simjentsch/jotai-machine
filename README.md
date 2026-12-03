@@ -337,6 +337,70 @@ const reducer = createReducer<{ total: number }>({
 })
 ```
 
+### Transition assignment
+
+Pass an `assign` on a transition object to update context as part of that
+transition. It is the local counterpart to the machine-level `reducer`: the
+reducer handles cross-event logic, `assign` sits next to the target it belongs
+to.
+
+```ts
+const machine = createMachine(
+  'idle',
+  {
+    idle: {
+      START: {
+        target: 'running',
+        assign: (get, _payload, context) => ({ startedAt: get(nowAtom) }),
+      },
+    },
+    running: {
+      // A self-loop: assign without moving.
+      TICK: {
+        target: 'running',
+        assign: (_get, _payload, context) => ({ ticks: context.ticks + 1 }),
+      },
+      STOP: 'idle',
+    },
+  },
+  { context: () => ({ startedAt: atom(0), ticks: atom(0) }) }
+)
+```
+
+`assign` receives `(get, payload, context)` and returns a `Partial<context>` to
+merge, or `void` to leave the context untouched. Like guards and resolvers it
+reads the context as it was before the event. It only runs when its transition
+is taken: a rejected guard, an unknown event, or a lower-priority candidate
+means no assign. In a candidate array, only the first winner's `assign` runs.
+
+A target is required. To update context without changing state, assign to the
+current state (a self-loop) as in `TICK` above.
+
+When several things write context on one dispatch, the most specific one wins:
+
+1. the `{ context }` option on `dispatch`
+2. the transition's `assign`
+3. the machine-level `reducer`
+
+The reducer and `assign` both read the pre-event context and merge in order, so
+`assign` overrides `reducer` on colliding keys.
+
+An `assign` can declare the event payload when the transition does not; that
+type flows back into `dispatch`, just like a `when` guard or a reducer handler.
+
+```ts
+idle: {
+  TICK: {
+    target: 'idle',
+    // `{ by: string }` becomes the payload type of `TICK` for dispatch.
+    assign: (_get, payload: { by: string }, context) => ({
+      lastBy: payload.by,
+      ticks: context.ticks + 1,
+    }),
+  },
+}
+```
+
 ## Actor API
 
 `createActor` wraps a machine in a store-scoped actor so you don't have to
@@ -476,7 +540,9 @@ The combined atom exposes `atoms` (per-child machine atoms) and a merged
 ### `createMachine(initialState, transitions, options?)`
 
 - `initialState`: the starting state.
-- `transitions`: `{ [state]: { [event]: candidate | candidate[] } }`.
+- `transitions`: `{ [state]: { [event]: candidate | candidate[] } }`. A
+  candidate can also be a guard object carrying an `assign` that folds a partial
+  context on the taken transition.
 - `options.context`: `() => ({ [key]: WritableAtom })` context creator.
 - `options.reducer`: `(get, event, payload, context, transition) => Partial<context>`,
   or a map of event name to `(get, payload, context, transition)` handler. Runs
@@ -523,7 +589,7 @@ Returns an `Actor` with:
 | `ContextData` / `ContextAtoms` / `ContextAtomsCreator` / `ContextAtom`                                                                          | Context types.                              |
 | `ContextReducer`                                                                                                                                | Machine-level event reducer type.           |
 | `ReducerHandler` / `ReducerMap` / `ReducerMapInput` / `ReducerInput` / `ReducerTransition` / `MergeEvents`                                      | Reducer types.                              |
-| `Transitions` / `TransitionCandidate` / `TransitionGuard` / `TransitionResolver` / `TransitionSpec` / `TransitionArgs`                          | Transition types.                           |
+| `Transitions` / `TransitionCandidate` / `TransitionGuard` / `TransitionResolver` / `TransitionAssign` / `TransitionSpec` / `TransitionArgs`                | Transition types.                           |
 | `StatesOf` / `EventsOf` / `ExtractState` / `ExtractEvent`                                                                                       | Inference helpers.                          |
 | `DispatchArgs` / `DispatchOptions` / `DispatchArgsWithContext`                                                                                  | Dispatch argument types.                    |
 | `EventName` / `EventMap` / `MachineStatePrimitive` / `Store`                                                                                    | Supporting types.                           |

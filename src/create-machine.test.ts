@@ -875,3 +875,281 @@ test('createReducer builds a function reducer from a map', () => {
   expect(store.get(machineAtom)).toBe('done')
   expect(store.get(machineAtom.contextAtom)).toEqual({ total: 4 })
 })
+
+describe('transition assign', () => {
+  test('assign updates context on a taken transition', () => {
+    const machine = createMachine(
+      'idle',
+      {
+        idle: {
+          START: {
+            target: 'running',
+            assign: (_get, _payload, context) => ({ ticks: context.ticks + 1 }),
+          },
+        },
+        running: {},
+      },
+      { context: () => ({ ticks: atom(0) }) }
+    )
+
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'START')
+    expect(store.get(machineAtom)).toBe('running')
+    expect(store.get(machineAtom.contextAtom)).toEqual({ ticks: 1 })
+  })
+
+  test('assign runs on a self-loop', () => {
+    const machine = createMachine(
+      'idle',
+      {
+        idle: {
+          TICK: {
+            target: 'idle',
+            assign: (_get, _payload, context) => ({ ticks: context.ticks + 1 }),
+          },
+        },
+      },
+      { context: () => ({ ticks: atom(0) }) }
+    )
+
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'TICK')
+    store.set(machineAtom, 'TICK')
+    expect(store.get(machineAtom)).toBe('idle')
+    expect(store.get(machineAtom.contextAtom)).toEqual({ ticks: 2 })
+  })
+
+  test('assign does not run when the guard blocks the transition', () => {
+    const machine = createMachine(
+      'locked',
+      {
+        locked: {
+          UNLOCK: {
+            target: 'unlocked',
+            when: (_get, payload: { key: string }) => payload.key === 'ok',
+            assign: (_get, _payload, context) => ({ attempts: context.attempts + 1 }),
+          },
+        },
+        unlocked: {},
+      },
+      { context: () => ({ attempts: atom(0) }) }
+    )
+
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'UNLOCK', { key: 'nope' })
+    expect(store.get(machineAtom)).toBe('locked')
+    expect(store.get(machineAtom.contextAtom)).toEqual({ attempts: 0 })
+
+    store.set(machineAtom, 'UNLOCK', { key: 'ok' })
+    expect(store.get(machineAtom)).toBe('unlocked')
+    expect(store.get(machineAtom.contextAtom)).toEqual({ attempts: 1 })
+  })
+
+  test('assign does not run for an event with no transition', () => {
+    const machine = createMachine(
+      'idle',
+      {
+        idle: { GO: { target: 'done', assign: () => ({ count: 1 }) } },
+        done: {},
+      },
+      { context: () => ({ count: atom(0) }) }
+    )
+
+    const machineAtom = machine()
+
+    // @ts-expect-error unknown event for 'idle'
+    store.set(machineAtom, 'NOPE')
+    expect(store.get(machineAtom)).toBe('idle')
+    expect(store.get(machineAtom.contextAtom)).toEqual({ count: 0 })
+  })
+
+  test('only the winning candidate assign runs', () => {
+    const machine = createMachine(
+      'a',
+      {
+        a: {
+          GO: [
+            { target: 'first', assign: () => ({ picked: 'first' }) },
+            { target: 'second', assign: () => ({ picked: 'second' }) },
+          ],
+        },
+        first: {},
+        second: {},
+      },
+      { context: () => ({ picked: atom('none') }) }
+    )
+
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'GO')
+    expect(store.get(machineAtom)).toBe('first')
+    expect(store.get(machineAtom.contextAtom)).toEqual({ picked: 'first' })
+  })
+
+  test('a blocked guard falls through to the next candidate assign', () => {
+    const machine = createMachine(
+      'a',
+      {
+        a: {
+          GO: [
+            {
+              target: 'first',
+              when: () => false,
+              assign: () => ({ picked: 'first' }),
+            },
+            { target: 'second', assign: () => ({ picked: 'second' }) },
+          ],
+        },
+        first: {},
+        second: {},
+      },
+      { context: () => ({ picked: atom('none') }) }
+    )
+
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'GO')
+    expect(store.get(machineAtom)).toBe('second')
+    expect(store.get(machineAtom.contextAtom)).toEqual({ picked: 'second' })
+  })
+
+  test('assign overrides the reducer on colliding keys and keeps its other keys', () => {
+    const machine = createMachine(
+      'a',
+      { a: { GO: { target: 'b', assign: () => ({ count: 10 }) } }, b: {} },
+      {
+        context: () => ({ count: atom(0), seen: atom(0) }),
+        reducer: (_get, _event, _payload, context) => ({
+          count: context.count + 1,
+          seen: context.seen + 1,
+        }),
+      }
+    )
+
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'GO')
+    expect(store.get(machineAtom.contextAtom)).toEqual({ count: 10, seen: 1 })
+  })
+
+  test('explicit dispatch context overrides the assign', () => {
+    const machine = createMachine(
+      'a',
+      { a: { GO: { target: 'b', assign: () => ({ count: 10 }) } }, b: {} },
+      { context: () => ({ count: atom(0) }) }
+    )
+
+    const machineAtom = machine()
+
+    store.set(machineAtom.dispatch, 'GO', undefined, { context: { count: 99 } })
+    expect(store.get(machineAtom.contextAtom)).toEqual({ count: 99 })
+  })
+
+  test('assign reads the getter', () => {
+    const nowAtom = atom(1000)
+
+    const machine = createMachine(
+      'a',
+      {
+        a: {
+          GO: {
+            target: 'b',
+            assign: (get) => ({ startedAt: get(nowAtom) }),
+          },
+        },
+        b: {},
+      },
+      { context: () => ({ startedAt: atom(0) }) }
+    )
+
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'GO')
+    expect(store.get(machineAtom.contextAtom)).toEqual({ startedAt: 1000 })
+  })
+
+  test('assign return type is checked against the context', () => {
+    createMachine(
+      'a',
+      {
+        a: {
+          // @ts-expect-error `nope` is not a context key
+          GO: {
+            target: 'a',
+            assign: () => ({ nope: 1 }),
+          },
+        },
+      },
+      { context: () => ({ count: atom(0) }) }
+    )
+  })
+
+  test('assign can declare the event payload', () => {
+    const machine = createMachine(
+      'idle',
+      {
+        idle: {
+          TICK: {
+            target: 'idle',
+            assign: (_get, payload: { by: string }, context) => ({
+              ticks: context.ticks + 1,
+              lastBy: payload.by,
+            }),
+          },
+        },
+      },
+      { context: () => ({ ticks: atom(0), lastBy: atom('') }) }
+    )
+
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'TICK', { by: 'cron' })
+    expect(store.get(machineAtom.contextAtom)).toEqual({
+      ticks: 1,
+      lastBy: 'cron',
+    })
+
+    // @ts-expect-error the assign declared `{ by: string }`
+    store.set(machineAtom, 'TICK', { by: 123 })
+  })
+
+  test('assign runs from an ALL fallback transition', () => {
+    const machine = createMachine(
+      'a',
+      {
+        [ALL]: {
+          RESET: {
+            target: 'a',
+            assign: (_get, _payload, context) => ({ resets: context.resets + 1 }),
+          },
+        },
+        a: { GO: 'b' },
+        b: { OTHER: 'b' },
+      },
+      { context: () => ({ resets: atom(0) }) }
+    )
+
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'GO')
+    store.set(machineAtom, 'RESET')
+    expect(store.get(machineAtom)).toBe('a')
+    expect(store.get(machineAtom.contextAtom)).toEqual({ resets: 1 })
+  })
+
+  test('assign on a context-less machine does not throw', () => {
+    const machine = createMachine('a', {
+      a: { GO: { target: 'b', assign: () => ({}) } },
+      b: {},
+    })
+
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'GO')
+    expect(store.get(machineAtom)).toBe('b')
+    expect(store.get(machineAtom.contextAtom)).toEqual({})
+  })
+})

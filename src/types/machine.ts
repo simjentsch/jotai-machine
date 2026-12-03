@@ -21,9 +21,20 @@ type TransitionResolver<State, Context, Payload> = (
   context: Readonly<Context>
 ) => State | undefined
 
+// A per-transition context write. Returns a partial merged into the context
+// when this transition is the winning candidate; `void`/`undefined` leaves the
+// context untouched. Mirrors the resolver/guard args, so it reads the context
+// as it was before the event.
+type TransitionAssign<Context, Payload> = (
+  get: Getter,
+  payload: Payload,
+  context: Readonly<Context>
+) => Partial<Context> | void
+
 type TransitionGuard<State, Context, Payload> = {
   target: State
   when?: (get: Getter, payload: Payload, context: Readonly<Context>) => boolean
+  assign?: TransitionAssign<Context, Payload>
 }
 
 type TransitionCandidate<State, Context, Payload> =
@@ -52,6 +63,7 @@ type CandidateInput<Context> =
   | {
       target: MachineStatePrimitive
       when?: (get: Getter, payload: any, context: Readonly<Context>) => boolean
+      assign?: (get: Getter, payload: any, context: Readonly<Context>) => Partial<Context> | void
     }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -85,13 +97,26 @@ type StatesOf<T> = {
 }[keyof T]
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// The payload an `assign` declared, or `never` when the candidate has no
+// assign or it did not annotate one. An unannotated assign gets `any`
+// contextually, and `any` means "no payload" so it does not widen dispatch.
+type AssignedPayload<C> = C extends {
+  assign: (get: any, payload: infer P, context: any) => unknown
+}
+  ? IsAny<P> extends true
+    ? never
+    : P
+  : never
+
 type CandidatePayload<C> = C extends {
   when: (get: any, payload: infer P, context: any) => boolean
 }
   ? P
-  : C extends (get: any, payload: infer P, context: any) => unknown
-    ? P
-    : never
+  : [AssignedPayload<C>] extends [never]
+    ? C extends (get: any, payload: infer P, context: any) => unknown
+      ? P
+      : never
+    : AssignedPayload<C>
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 type SpecPayload<S> = S extends ReadonlyArray<infer C> ? CandidatePayload<C> : CandidatePayload<S>
@@ -319,6 +344,7 @@ export type {
   TransitionArgs,
   TransitionResolver,
   TransitionGuard,
+  TransitionAssign,
   TransitionCandidate,
   TransitionSpec,
   Transitions,
