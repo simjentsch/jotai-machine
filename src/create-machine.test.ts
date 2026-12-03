@@ -546,6 +546,35 @@ test('Reducer does not run when a guard blocks the transition', () => {
   expect(store.get(machineAtom.contextAtom)).toEqual({ attempts: 1 })
 })
 
+test('Reducer receives the transition states', () => {
+  const seen: Array<{ prev: string; next: string }> = []
+
+  const machine = createMachine(
+    'a',
+    {
+      a: { GO: 'b' },
+      b: { GO: 'b' },
+    },
+    {
+      context: () => ({ count: atom(0) }),
+      reducer: (_get, _event, _payload, context, { prev, next }) => {
+        seen.push({ prev, next })
+        return { count: context.count + 1 }
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'GO')
+  store.set(machineAtom, 'GO')
+
+  expect(seen).toEqual([
+    { prev: 'a', next: 'b' },
+    { prev: 'b', next: 'b' },
+  ])
+})
+
 test('Guards read the context before the reducer runs', () => {
   const machine = createMachine(
     'start',
@@ -642,15 +671,60 @@ test('Reducer reads the getter, event and payload', () => {
 test('Reducer return type is checked against the context', () => {
   const machine = createMachine(
     'a',
-    { a: {} },
+    { a: { GO: 'a' } },
     {
       context: () => ({ count: atom(0) }),
-      // @ts-expect-error unknown context key
+      // @ts-expect-error a function reducer is not a map, and this key is unknown
       reducer: () => ({ nope: 1 }),
     }
   )
 
   expect(machine).toBeDefined()
+})
+
+test('Reducer map infers the payload from the transition', () => {
+  const machine = createMachine(
+    'a',
+    {
+      a: {
+        ADD: (_get, _payload: { n: number; label: string }) => 'a',
+      },
+    },
+    {
+      context: () => ({ total: atom(0), lastLabel: atom('') }),
+      reducer: {
+        // No payload annotation here: it comes from the transition above.
+        ADD: (_get, payload, context) => {
+          expectTypeOf(payload).toEqualTypeOf<{
+            n: number
+            label: string
+          }>()
+          return { total: context.total + payload.n, lastLabel: payload.label }
+        },
+      },
+    }
+  )
+
+  const machineAtom = machine()
+  store.set(machineAtom, 'ADD', { n: 2, label: 'x' })
+  expect(store.get(machineAtom.contextAtom)).toEqual({
+    total: 2,
+    lastLabel: 'x',
+  })
+})
+
+test('Reducer map rejects unknown event keys', () => {
+  createMachine(
+    'a',
+    { a: { GO: 'a' } },
+    {
+      context: () => ({ count: atom(0) }),
+      reducer: {
+        // @ts-expect-error unknown event
+        NOPE: () => ({ count: 1 }),
+      },
+    }
+  )
 })
 
 test('Reducer map reduces context per event', () => {

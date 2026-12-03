@@ -13,6 +13,7 @@ import type {
   Machine,
   MachineAtom,
   MachineStatePrimitive,
+  ReducerMap,
   StatesOf,
   Transitions,
 } from './types'
@@ -29,7 +30,11 @@ const createMachine =
   >(
     initialState: Initial,
     transitions: T,
-    createOptions: CreateMachineOptions<Context> = {}
+    createOptions: CreateMachineOptions<
+      Context,
+      Initial | StatesOf<T>,
+      EventsOf<T>
+    > = {}
   ): Machine<Initial | StatesOf<T>, EventsOf<T>, Context> =>
   (actorOptions: CreateActorOptions<Context> = {}) => {
     type State = Initial | StatesOf<T>
@@ -41,13 +46,17 @@ const createMachine =
     )
 
     // Normalize the reducer option: a function is used as-is, a map is folded
-    // into a single function by `createReducer`.
+    // into a single function by `createReducer`. The map's payload types are
+    // derived from the events, so the cast only erases that per-key typing at
+    // the call boundary.
     const reducerInput = createOptions.reducer
-    const reducer: ContextReducer<Context> | undefined =
+    const reducer: ContextReducer<Context, State> | undefined =
       typeof reducerInput === 'function'
         ? reducerInput
         : reducerInput
-          ? createReducer<Context>(reducerInput)
+          ? createReducer<Context, State>(
+              reducerInput as unknown as ReducerMap<Context, State>
+            )
           : undefined
 
     const isGuard = (
@@ -119,7 +128,10 @@ const createMachine =
         if (nextState !== undefined) {
           // The reducer only runs for a taken transition. Guards and resolvers
           // above read the pre-event context; the partial commits here.
-          const reduced = reducer?.(get, event, payload, get(contextAtom))
+          const reduced = reducer?.(get, event, payload, get(contextAtom), {
+            prev: currentState,
+            next: nextState,
+          })
           if (reduced) {
             set(contextAtom, reduced)
           }

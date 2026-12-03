@@ -69,8 +69,8 @@ test('reducer: cart accumulates and removes line items', () => {
 
 // ---------------------------------------------------------------------------
 // 2. Signup form: scalar fields, context inferred from the `context` creator.
-//    No `createReducer` needed; the map is contextually typed. The friction is
-//    that the payload type is declared twice (transition + reducer).
+//    No `createReducer` needed, and the handler payloads are inferred from the
+//    transitions, so nothing is declared twice.
 // ---------------------------------------------------------------------------
 
 test('reducer: signup form fields', () => {
@@ -263,35 +263,37 @@ test('reducer: auth session expiry via a clock atom', () => {
 
 // ---------------------------------------------------------------------------
 // 5. Playback counters (from packages/video/.../playback-machine.ts).
-//    This is the case the current API does NOT handle cleanly. The reducer
-//    cannot see the transition, so it cannot tell a real start from a
-//    self-loop. The assertion below documents the overcount.
+//    The counters must only move on a real change, not a self-loop. The
+//    reducer now receives the transition, so `prev` is available and no
+//    wrapper is needed.
 // ---------------------------------------------------------------------------
 
-test('reducer: playback counters overcount self-loops (limitation)', () => {
+test('reducer: playback counters use the transition to skip self-loops', () => {
   const store = createStore()
 
   const machine = createMachine(
     'idle',
     {
       idle: { PLAY: 'playing' },
-      playing: { PLAY: 'playing', PAUSE: 'paused' },
-      paused: { PLAY: 'playing' },
-      ended: { PLAY: 'playing' },
+      playing: { PLAY: 'playing', PAUSE: 'paused', ENDED: 'ended' },
+      paused: { PLAY: 'playing', ENDED: 'ended' },
+      ended: { PLAY: 'playing', ENDED: 'ended' },
     },
     {
       context: () => ({
         playCount: atom(0),
         loopedCount: atom(0),
-        loop: atom(false),
+        loop: atom(true),
       }),
       reducer: {
-        PLAY: (_get, _payload, context) => ({
-          playCount: context.playCount + 1,
-        }),
-        ENDED: (_get, _payload, context) => ({
-          loopedCount: context.loopedCount + 1,
-        }),
+        // A real start only when we were not already playing.
+        PLAY: (_get, _payload, context, { prev }) =>
+          prev !== 'playing' ? { playCount: context.playCount + 1 } : undefined,
+        // A completed loop only when looping and we were not already ended.
+        ENDED: (_get, _payload, context, { prev }) =>
+          context.loop && prev !== 'ended'
+            ? { loopedCount: context.loopedCount + 1 }
+            : undefined,
       },
     }
   )
@@ -303,8 +305,19 @@ test('reducer: playback counters overcount self-loops (limitation)', () => {
   expect(store.get(machineAtom.contextAtom).playCount).toBe(1)
 
   store.set(machineAtom, 'PLAY')
-  // playing -> playing: a self-loop. The reducer still runs, so it counts a
-  // second "start". The real playback machine needs prev !== 'playing' here,
-  // which the reducer has no way to read.
+  // playing -> playing: a self-loop, no new start.
+  expect(store.get(machineAtom.contextAtom).playCount).toBe(1)
+
+  store.set(machineAtom, 'PAUSE')
+  store.set(machineAtom, 'PLAY')
+  // paused -> playing: a real start again.
   expect(store.get(machineAtom.contextAtom).playCount).toBe(2)
+
+  store.set(machineAtom, 'ENDED')
+  // playing -> ended: a completed loop.
+  expect(store.get(machineAtom.contextAtom).loopedCount).toBe(1)
+
+  store.set(machineAtom, 'ENDED')
+  // ended -> ended: a self-loop, no new loop.
+  expect(store.get(machineAtom.contextAtom).loopedCount).toBe(1)
 })

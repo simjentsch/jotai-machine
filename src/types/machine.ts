@@ -141,51 +141,83 @@ type DispatchArgsWithContext<
   ]
 }[keyof Events]
 
+// The states around a taken transition. `prev` is the state before the event,
+// `next` the state it moved to, so a reducer can tell a real change from a
+// self-loop (where `prev === next`).
+type ReducerTransition<State> = {
+  prev: State
+  next: State
+}
+
 // A machine-level reducer. Runs when a dispatched event takes a transition and
 // merges the returned partial into the context. Returning `void` leaves the
 // context untouched. Events that match no transition do not run the reducer.
-type ContextReducer<Context extends ContextData> = (
+type ContextReducer<
+  Context extends ContextData,
+  State = MachineStatePrimitive,
+> = (
   get: Getter,
   event: EventName,
   payload: unknown,
-  context: Readonly<Context>
+  context: Readonly<Context>,
+  transition: ReducerTransition<State>
 ) => Partial<Context> | void
 
-// A single handler in a `ReducerMap`, keyed by event. The payload is annotated
-// per handler, so the value uses `any` to keep the narrower annotation
-// assignable under strict function types.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type ReducerHandler<Context extends ContextData> = (
+// A single handler in a `ReducerMap`, keyed by event. `Payload` is the event's
+// payload when the map is used inside `createMachine`, so it only has to be
+// declared on the transition. Standalone maps (`createReducer`) fall back to
+// `any` so a handler can annotate its own payload.
+type ReducerHandler<
+  Context extends ContextData,
+  State = MachineStatePrimitive,
+  Payload = any,
+> = (
   get: Getter,
-  payload: any,
-  context: Readonly<Context>
+  payload: Payload,
+  context: Readonly<Context>,
+  transition: ReducerTransition<State>
 ) => Partial<Context> | void
-/* eslint-enable @typescript-eslint/no-explicit-any */
 
-// A map of event name to reducer handler, contextually typed by the machine's
-// context. `createMachine` accepts one directly, or build one with
-// `createReducer`.
-type ReducerMap<Context extends ContextData> = Record<
-  EventName,
-  ReducerHandler<Context>
->
+// A map of event name to reducer handler. `Events` types each handler's payload
+// from the machine's events and constrains the keys to the event names. The
+// `never` branch keeps an event-less machine from widening the map to `{}`,
+// which would make any function assignable to it.
+type ReducerMap<
+  Context extends ContextData,
+  State = MachineStatePrimitive,
+  Events extends EventMap = Record<EventName, any>,
+> = keyof Events extends never
+  ? never
+  : {
+      [E in keyof Events]?: ReducerHandler<Context, State, Events[E]>
+    }
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 // What the `createMachine` `reducer` option accepts: a single function that
 // sees the event, or a map keyed by event.
-type ReducerInput<Context extends ContextData> =
-  | ContextReducer<Context>
-  | ReducerMap<Context>
+type ReducerInput<
+  Context extends ContextData,
+  State = MachineStatePrimitive,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  Events extends EventMap = Record<EventName, any>,
+> = ContextReducer<Context, State> | ReducerMap<Context, State, Events>
 
 type Machine<State, Events extends EventMap, Context extends ContextData> = (
   actorOptions?: CreateActorOptions<Context>
 ) => MachineAtom<State, Events, Context>
 
-type CreateMachineOptions<C extends ContextData> = {
+type CreateMachineOptions<
+  C extends ContextData,
+  State = MachineStatePrimitive,
+  Events extends EventMap = EventMap,
+> = {
   context?: ContextAtomsCreator<C>
-  // `NoInfer` keeps the reducer from contributing to `C`. Otherwise the return
-  // types of the map handlers become inference candidates and a handler that
-  // returns a subset of the context can pin `C` to that subset.
-  reducer?: ReducerInput<NoInfer<C>>
+  // `NoInfer` keeps the reducer from contributing to `C` or `Events`.
+  // Otherwise the return types of the map handlers become inference candidates
+  // and a handler that returns a subset of the context can pin `C` to that
+  // subset.
+  reducer?: ReducerInput<NoInfer<C>, State, NoInfer<Events>>
 }
 
 type CreateActorOptions<C extends ContextData> = {
@@ -285,6 +317,7 @@ export type {
   ReducerHandler,
   ReducerMap,
   ReducerInput,
+  ReducerTransition,
   ActorSnapshot,
   ActorListener,
   Actor,

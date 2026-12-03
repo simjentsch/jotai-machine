@@ -221,12 +221,24 @@ store.set(machineAtom, 'SLOW_DOWN')
 store.get(machineAtom.contextAtom) // { ticks: 2 }
 ```
 
-Resolvers receive `(get, event, payload, context)`:
+Resolvers receive `(get, event, payload, context, transition)`:
 
 - `get` is Jotai's getter.
 - `event` is the event name.
 - `payload` is the event payload (typed as `unknown`; narrow by `event`).
 - `context` is the current (pre-event) context.
+- `transition` is `{ prev, next }`, the states around the taken transition. Use
+  it to tell a real change from a self-loop (`prev === next`).
+
+```ts
+reducer: (get, event, payload, context, { prev, next }) => {
+  // Only count a real start, not a `PLAY` while already playing.
+  if (event === 'PLAY') {
+    return prev !== 'playing' ? { playCount: context.playCount + 1 } : undefined
+  }
+  return undefined
+}
+```
 
 Like the rest of the machine, an event that matches no transition is ignored,
 so the reducer does not run. Guards and resolvers read the context as it was
@@ -241,8 +253,9 @@ actor.dispatch('SPEED_UP', { by: 20 }, { context: { slowSpeed: 30 } })
 ### Reducer maps
 
 Instead of one function with an event check per branch, pass a map keyed by
-event. The context is inferred from the `context` creator, and each handler
-types its own payload.
+event. The context is inferred from the `context` creator, the keys are the
+machine's event names, and each handler's payload comes from the transition that
+declares it. Payloads are declared once.
 
 ```ts
 const machine = createMachine(
@@ -261,7 +274,8 @@ const machine = createMachine(
   {
     context: () => ({ total: atom(0) }),
     reducer: {
-      ADD: (_get, payload: { n: number }, context) => ({
+      // `payload` is `{ n: number }` here, taken from the transitions above.
+      ADD: (_get, payload, context) => ({
         total: context.total + payload.n,
       }),
       RESET: () => ({ total: 0 }),
@@ -270,11 +284,25 @@ const machine = createMachine(
 )
 ```
 
-Map handlers receive `(get, payload, context)`. The event name is the key, so it
-is not passed again, and an event with no handler leaves the context untouched.
+Map handlers receive `(get, payload, context, transition)`. The event name is
+the key, so it is not passed again, and an event with no handler leaves the
+context untouched. `transition` is the same `{ prev, next }` as above.
 
-Use `createReducer` when you want a standalone, reusable reducer with an
-explicit context type:
+The single-function form is the fallback for cross-event logic. Its `payload` is
+`unknown`, so it must narrow or cast by `event`:
+
+```ts
+reducer: (get, event, payload, context) => {
+  if (event === 'ADD') {
+    const { n } = payload as { n: number }
+    return { total: context.total + n }
+  }
+  return undefined
+}
+```
+
+Use `createReducer` when you want a standalone, reusable map that is not tied to
+one machine's events. There the payload is annotated per handler:
 
 ```ts
 import { createReducer } from 'jotai-machine'
@@ -427,9 +455,9 @@ The combined atom exposes `atoms` (per-child machine atoms) and a merged
 - `initialState`: the starting state.
 - `transitions`: `{ [state]: { [event]: candidate | candidate[] } }`.
 - `options.context`: `() => ({ [key]: WritableAtom })` context creator.
-- `options.reducer`: `(get, event, payload, context) => Partial<context>`, or a
-  map of event name to `(get, payload, context)` handler. Runs when an event
-  takes a transition to fold it into context.
+- `options.reducer`: `(get, event, payload, context, transition) => Partial<context>`,
+  or a map of event name to `(get, payload, context, transition)` handler. Runs
+  when an event takes a transition to fold it into context.
 - Returns a `Machine`: call it with an optional `{ context }` to create a
   `MachineAtom`.
 
@@ -471,7 +499,7 @@ Returns an `Actor` with:
 | `CreateActorStoreOptions`                                                                                                                       | Options for `createActor`.                  |
 | `ContextData` / `ContextAtoms` / `ContextAtomsCreator` / `ContextAtom`                                                                          | Context types.                              |
 | `ContextReducer`                                                                                                                                | Machine-level event reducer type.           |
-| `ReducerHandler` / `ReducerMap` / `ReducerInput`                                                                                                | Reducer-map types accepted by `reducer`.    |
+| `ReducerHandler` / `ReducerMap` / `ReducerInput` / `ReducerTransition`                                                                          | Reducer-map types accepted by `reducer`.    |
 | `Transitions` / `TransitionCandidate` / `TransitionGuard` / `TransitionResolver` / `TransitionSpec` / `TransitionArgs`                          | Transition types.                           |
 | `StatesOf` / `EventsOf` / `ExtractState` / `ExtractEvent`                                                                                       | Inference helpers.                          |
 | `DispatchArgs` / `DispatchOptions` / `DispatchArgsWithContext`                                                                                  | Dispatch argument types.                    |
