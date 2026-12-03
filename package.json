@@ -3,14 +3,19 @@
   "version": "1.0.0",
   "description": "A simple, fully-typed state machine built on Jotai atoms",
   "type": "module",
-  "main": "./dist/jotai-machine.cjs",
-  "module": "./dist/jotai-machine.js",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/jotai-machine.js",
-      "require": "./dist/jotai-machine.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     }
   },
   "files": [
@@ -18,9 +23,8 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "dev": "tsdown --watch",
+    "build": "tsc --noEmit && tsdown",
     "test": "vitest",
     "lint": "eslint ./src --ext .ts"
   },
@@ -37,21 +41,25 @@
   ],
   "author": "simon@bojagi.io",
   "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "bugs": {
     "url": "https://github.com/simjentsch/jotai-machine/issues"
   },
   "homepage": "https://github.com/simjentsch/jotai-machine#readme",
   "devDependencies": {
+    "@arethetypeswrong/core": "^0.18.5",
     "@eslint/js": "^9.29.0",
     "eslint": "^9.29.0",
     "eslint-config-prettier": "^10.1.5",
     "eslint-plugin-prettier": "^5.5.0",
     "prettier": "3.5.3",
     "prettier-eslint": "^16.4.2",
+    "publint": "^0.3.25",
+    "tsdown": "^0.23.8",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.34.1",
-    "vite": "^6.3.5",
-    "vite-plugin-dts": "^4.5.4",
     "vitest": "^3.2.4"
   },
   "peerDependencies": {
