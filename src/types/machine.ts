@@ -182,7 +182,10 @@ type Machine<State, Events extends EventMap, Context extends ContextData> = (
 
 type CreateMachineOptions<C extends ContextData> = {
   context?: ContextAtomsCreator<C>
-  reducer?: ReducerInput<C>
+  // `NoInfer` keeps the reducer from contributing to `C`. Otherwise the return
+  // types of the map handlers become inference candidates and a handler that
+  // returns a subset of the context can pin `C` to that subset.
+  reducer?: ReducerInput<NoInfer<C>>
 }
 
 type CreateActorOptions<C extends ContextData> = {
