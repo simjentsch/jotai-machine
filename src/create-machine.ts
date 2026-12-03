@@ -3,6 +3,7 @@ import type { Getter, WritableAtom } from 'jotai/vanilla'
 
 import type {
   ContextData,
+  ContextReducer,
   CreateActorOptions,
   CreateMachineOptions,
   DispatchArgsWithContext,
@@ -16,6 +17,7 @@ import type {
   Transitions,
 } from './types'
 import { machineContextAtom } from './utils/machine-context-atom'
+import { createReducer } from './utils/create-reducer'
 
 const ALL = Symbol('ALL')
 
@@ -37,6 +39,16 @@ const createMachine =
       createOptions.context,
       actorOptions.context
     )
+
+    // Normalize the reducer option: a function is used as-is, a map is folded
+    // into a single function by `createReducer`.
+    const reducerInput = createOptions.reducer
+    const reducer: ContextReducer<Context> | undefined =
+      typeof reducerInput === 'function'
+        ? reducerInput
+        : reducerInput
+          ? createReducer<Context>(reducerInput)
+          : undefined
 
     const isGuard = (
       candidate: unknown
@@ -107,12 +119,7 @@ const createMachine =
         if (nextState !== undefined) {
           // The reducer only runs for a taken transition. Guards and resolvers
           // above read the pre-event context; the partial commits here.
-          const reduced = createOptions.reducer?.(
-            get,
-            event,
-            payload,
-            get(contextAtom)
-          )
+          const reduced = reducer?.(get, event, payload, get(contextAtom))
           if (reduced) {
             set(contextAtom, reduced)
           }

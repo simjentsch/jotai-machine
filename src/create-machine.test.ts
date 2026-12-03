@@ -2,6 +2,7 @@ import { atom, createStore } from 'jotai/vanilla'
 import { expectTypeOf } from 'vitest'
 import { ALL, createMachine } from './create-machine'
 import type { ExtractEvent, ExtractState } from './types'
+import { createReducer } from './utils/create-reducer'
 
 let store: ReturnType<typeof createStore>
 
@@ -650,4 +651,104 @@ test('Reducer return type is checked against the context', () => {
   )
 
   expect(machine).toBeDefined()
+})
+
+test('Reducer map reduces context per event', () => {
+  const machine = createMachine(
+    'idle',
+    {
+      idle: {
+        ADD: (_get, payload: { n: number }) =>
+          payload.n > 0 ? 'positive' : 'idle',
+      },
+      positive: {
+        ADD: (_get, payload: { n: number }) =>
+          payload.n > 0 ? 'positive' : 'idle',
+        RESET: 'idle',
+      },
+    },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer: {
+        ADD: (_get, payload: { n: number }, context) => ({
+          total: context.total + payload.n,
+        }),
+        RESET: () => ({ total: 0 }),
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'ADD', { n: 5 })
+  expect(store.get(machineAtom)).toBe('positive')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 5 })
+
+  store.set(machineAtom, 'ADD', { n: 2 })
+  expect(store.get(machineAtom)).toBe('positive')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 7 })
+
+  store.set(machineAtom, 'RESET')
+  expect(store.get(machineAtom)).toBe('idle')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 0 })
+})
+
+test('Reducer map only handles defined events', () => {
+  const machine = createMachine(
+    'idle',
+    {
+      idle: {
+        ADD: (_get, payload: { n: number }) =>
+          payload.n > 0 ? 'done' : 'idle',
+      },
+      done: { PING: 'done' },
+    },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer: {
+        ADD: (_get, payload: { n: number }, context) => ({
+          total: context.total + payload.n,
+        }),
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'ADD', { n: 3 })
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 3 })
+
+  // `PING` has no handler in the map, so the context is left untouched.
+  store.set(machineAtom, 'PING')
+  expect(store.get(machineAtom)).toBe('done')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 3 })
+})
+
+test('createReducer builds a function reducer from a map', () => {
+  const reducer = createReducer<{ total: number }>({
+    ADD: (_get, payload: { n: number }, context) => ({
+      total: context.total + payload.n,
+    }),
+  })
+
+  const machine = createMachine(
+    'idle',
+    {
+      idle: {
+        ADD: (_get, payload: { n: number }) =>
+          payload.n > 0 ? 'done' : 'idle',
+      },
+      done: { RESET: 'idle' },
+    },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer,
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'ADD', { n: 4 })
+  expect(store.get(machineAtom)).toBe('done')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 4 })
 })

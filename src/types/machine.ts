@@ -151,13 +151,38 @@ type ContextReducer<Context extends ContextData> = (
   context: Readonly<Context>
 ) => Partial<Context> | void
 
+// A single handler in a `ReducerMap`, keyed by event. The payload is annotated
+// per handler, so the value uses `any` to keep the narrower annotation
+// assignable under strict function types.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type ReducerHandler<Context extends ContextData> = (
+  get: Getter,
+  payload: any,
+  context: Readonly<Context>
+) => Partial<Context> | void
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+// A map of event name to reducer handler, contextually typed by the machine's
+// context. `createMachine` accepts one directly, or build one with
+// `createReducer`.
+type ReducerMap<Context extends ContextData> = Record<
+  EventName,
+  ReducerHandler<Context>
+>
+
+// What the `createMachine` `reducer` option accepts: a single function that
+// sees the event, or a map keyed by event.
+type ReducerInput<Context extends ContextData> =
+  | ContextReducer<Context>
+  | ReducerMap<Context>
+
 type Machine<State, Events extends EventMap, Context extends ContextData> = (
   actorOptions?: CreateActorOptions<Context>
 ) => MachineAtom<State, Events, Context>
 
 type CreateMachineOptions<C extends ContextData> = {
   context?: ContextAtomsCreator<C>
-  reducer?: ContextReducer<C>
+  reducer?: ReducerInput<C>
 }
 
 type CreateActorOptions<C extends ContextData> = {
@@ -254,6 +279,9 @@ export type {
   CreateActorOptions,
   CreateActorStoreOptions,
   ContextReducer,
+  ReducerHandler,
+  ReducerMap,
+  ReducerInput,
   ActorSnapshot,
   ActorListener,
   Actor,

@@ -238,6 +238,54 @@ context sugar still wins over the reducer's partial.
 actor.dispatch('SPEED_UP', { by: 20 }, { context: { slowSpeed: 30 } })
 ```
 
+### Reducer maps
+
+Instead of one function with an event check per branch, pass a map keyed by
+event. The context is inferred from the `context` creator, and each handler
+types its own payload.
+
+```ts
+const machine = createMachine(
+  'idle',
+  {
+    idle: {
+      ADD: (get, payload: { n: number }) =>
+        payload.n > 0 ? 'positive' : 'idle',
+    },
+    positive: {
+      ADD: (get, payload: { n: number }) =>
+        payload.n > 0 ? 'positive' : 'idle',
+      RESET: 'idle',
+    },
+  },
+  {
+    context: () => ({ total: atom(0) }),
+    reducer: {
+      ADD: (_get, payload: { n: number }, context) => ({
+        total: context.total + payload.n,
+      }),
+      RESET: () => ({ total: 0 }),
+    },
+  }
+)
+```
+
+Map handlers receive `(get, payload, context)`. The event name is the key, so it
+is not passed again, and an event with no handler leaves the context untouched.
+
+Use `createReducer` when you want a standalone, reusable reducer with an
+explicit context type:
+
+```ts
+import { createReducer } from 'jotai-machine'
+
+const reducer = createReducer<{ total: number }>({
+  ADD: (_get, payload: { n: number }, context) => ({
+    total: context.total + payload.n,
+  }),
+})
+```
+
 ## Actor API
 
 `createActor` wraps a machine in a store-scoped actor so you don't have to
@@ -371,6 +419,7 @@ The combined atom exposes `atoms` (per-child machine atoms) and a merged
 | `createMachine`         | Create a machine factory from an initial state, transitions, and options. |
 | `createActor`           | Wrap a machine in a store-scoped actor.                                   |
 | `createParallelMachine` | Compose child machines into a parallel machine (**experimental**).        |
+| `createReducer`         | Build a reducer from a map of event name to handler.                      |
 | `ALL`                   | Symbol used as a state key for transitions that apply in every state.     |
 
 ### `createMachine(initialState, transitions, options?)`
@@ -378,8 +427,9 @@ The combined atom exposes `atoms` (per-child machine atoms) and a merged
 - `initialState`: the starting state.
 - `transitions`: `{ [state]: { [event]: candidate | candidate[] } }`.
 - `options.context`: `() => ({ [key]: WritableAtom })` context creator.
-- `options.reducer`: `(get, event, payload, context) => Partial<context>`, runs
-  when an event takes a transition to fold it into context.
+- `options.reducer`: `(get, event, payload, context) => Partial<context>`, or a
+  map of event name to `(get, payload, context)` handler. Runs when an event
+  takes a transition to fold it into context.
 - Returns a `Machine`: call it with an optional `{ context }` to create a
   `MachineAtom`.
 
@@ -421,6 +471,7 @@ Returns an `Actor` with:
 | `CreateActorStoreOptions`                                                                                                                       | Options for `createActor`.                  |
 | `ContextData` / `ContextAtoms` / `ContextAtomsCreator` / `ContextAtom`                                                                          | Context types.                              |
 | `ContextReducer`                                                                                                                                | Machine-level event reducer type.           |
+| `ReducerHandler` / `ReducerMap` / `ReducerInput`                                                                                                | Reducer-map types accepted by `reducer`.    |
 | `Transitions` / `TransitionCandidate` / `TransitionGuard` / `TransitionResolver` / `TransitionSpec` / `TransitionArgs`                          | Transition types.                           |
 | `StatesOf` / `EventsOf` / `ExtractState` / `ExtractEvent`                                                                                       | Inference helpers.                          |
 | `DispatchArgs` / `DispatchOptions` / `DispatchArgsWithContext`                                                                                  | Dispatch argument types.                    |
