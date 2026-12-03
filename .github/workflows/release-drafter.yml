@@ -5,10 +5,16 @@ on:
     # branches to consider in the event; optional, defaults to all
     branches:
       - main
-  # pull_request event is required only for autolabeler
-  pull_request_target:
+  # pull_request event is required only for autolabeler.
+  # We use pull_request (not pull_request_target): GitHub blocks pull_request_target
+  # by default in public repos since 2026-12-02, which made every autolabeler run
+  # fail with startup_failure, so no PRs got labelled and the version resolver always
+  # fell back to `default: patch` (feat PRs no longer bumped the minor).
+  # Same-repo branches get a write token here. If you need to label PRs from forks,
+  # allow pull_request_target via an Actions event policy instead.
+  pull_request:
     # Only following types are handled by the action, but one can default to all as well
-    types: [opened, reopened, synchronize]
+    types: [opened, reopened, synchronize, edited]
 
 permissions:
   contents: read
