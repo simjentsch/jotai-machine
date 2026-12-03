@@ -191,6 +191,152 @@ store.get(machineAtom.contextAtoms.fastSpeed) // 100
 store.set(machineAtom.contextAtoms.fastSpeed, 250)
 ```
 
+### Context reducers
+
+Pass a `reducer` to `createMachine` to fold events into context. It runs when a
+dispatched event takes a transition, and merges the returned partial into the
+context. Return `undefined` to leave the context untouched.
+
+```ts
+const machine = createMachine(
+  'idling',
+  {
+    idling: { SPEED_UP: 'slow' },
+    slow: { SLOW_DOWN: 'idling' },
+  },
+  {
+    context: () => ({ ticks: atom(0) }),
+    reducer: (get, event, payload, context) => ({
+      ticks: context.ticks + 1,
+    }),
+  }
+)
+
+const machineAtom = machine()
+
+store.set(machineAtom, 'SPEED_UP')
+store.get(machineAtom.contextAtom) // { ticks: 1 }
+
+store.set(machineAtom, 'SLOW_DOWN')
+store.get(machineAtom.contextAtom) // { ticks: 2 }
+```
+
+Resolvers receive `(get, event, payload, context, transition)`:
+
+- `get` is Jotai's getter.
+- `event` is the event name.
+- `payload` is the event payload (typed as `unknown`; narrow by `event`).
+- `context` is the current (pre-event) context.
+- `transition` is `{ prev, next }`, the states around the taken transition. Use
+  it to tell a real change from a self-loop (`prev === next`).
+
+```ts
+reducer: (get, event, payload, context, { prev, next }) => {
+  // Only count a real start, not a `PLAY` while already playing.
+  if (event === 'PLAY') {
+    return prev !== 'playing' ? { playCount: context.playCount + 1 } : undefined
+  }
+  return undefined
+}
+```
+
+Like the rest of the machine, an event that matches no transition is ignored,
+so the reducer does not run. Guards and resolvers read the context as it was
+before the event; the reducer commits for the taken transition. The `dispatch`
+context sugar still wins over the reducer's partial.
+
+```ts
+// The reducer applies, then the explicit sugar overrides `slowSpeed`.
+actor.dispatch('SPEED_UP', { by: 20 }, { context: { slowSpeed: 30 } })
+```
+
+### Reducer maps
+
+Instead of one function with an event check per branch, pass a map keyed by
+event. The context is inferred from the `context` creator, the keys are the
+machine's event names, and each handler's payload comes from the transition that
+declares it. Payloads are declared once.
+
+```ts
+const machine = createMachine(
+  'idle',
+  {
+    idle: {
+      ADD: (get, payload: { n: number }) =>
+        payload.n > 0 ? 'positive' : 'idle',
+    },
+    positive: {
+      ADD: (get, payload: { n: number }) =>
+        payload.n > 0 ? 'positive' : 'idle',
+      RESET: 'idle',
+    },
+  },
+  {
+    context: () => ({ total: atom(0) }),
+    reducer: {
+      // `payload` is `{ n: number }` here, taken from the transitions above.
+      ADD: (_get, payload, context) => ({
+        total: context.total + payload.n,
+      }),
+      RESET: () => ({ total: 0 }),
+    },
+  }
+)
+```
+
+The payload can be declared on **either** side. If the transition types it, the
+handler gets it for free. If the transition is a plain target (no payload), a
+handler can declare the payload and that type flows back into `dispatch`:
+
+```ts
+const machine = createMachine(
+  'idle',
+  { idle: { TICK: 'idle' } }, // plain target, no payload on the transition
+  {
+    context: () => ({ ticks: atom(0) }),
+    reducer: {
+      // `{ by: string }` is now the payload type of `TICK` for dispatch.
+      TICK: (_get, payload: { by: string }, context) => ({
+        ticks: context.ticks + 1,
+      }),
+    },
+  }
+)
+```
+
+When both declare it, the transition wins; a handler annotation has to stay
+compatible with the transition's payload.
+
+Map handlers receive `(get, payload, context, transition)`. The event name is
+the key, so it is not passed again, and an event with no handler leaves the
+context untouched. `transition` is the same `{ prev, next }` as above.
+
+The single-function form is the fallback for cross-event logic. Its `payload` is
+`unknown`, so it must narrow or cast by `event`:
+
+```ts
+reducer: (get, event, payload, context) => {
+  if (event === 'ADD') {
+    const { n } = payload as { n: number }
+    return { total: context.total + n }
+  }
+  return undefined
+}
+```
+
+Use `createReducer` when you want a standalone, reusable map that is not tied to
+one machine's events. There the payload is annotated per handler:
+
+```ts
+import { createReducer } from 'jotai-machine'
+
+const reducer = createReducer<{ total: number }>({
+  ADD: (_get, payload: { n: number }, context) => ({
+    total: context.total + payload.n,
+  }),
+})
+```
+
 ## Actor API
 
 `createActor` wraps a machine in a store-scoped actor so you don't have to
@@ -319,18 +465,22 @@ The combined atom exposes `atoms` (per-child machine atoms) and a merged
 
 ### Functions
 
-| Export                 | Description                                                                 |
-| ---------------------- | --------------------------------------------------------------------------- |
-| `createMachine`        | Create a machine factory from an initial state, transitions, and options.   |
-| `createActor`          | Wrap a machine in a store-scoped actor.                                     |
-| `createParallelMachine`| Compose child machines into a parallel machine (**experimental**).          |
-| `ALL`                  | Symbol used as a state key for transitions that apply in every state.       |
+| Export                  | Description                                                               |
+| ----------------------- | ------------------------------------------------------------------------- |
+| `createMachine`         | Create a machine factory from an initial state, transitions, and options. |
+| `createActor`           | Wrap a machine in a store-scoped actor.                                   |
+| `createParallelMachine` | Compose child machines into a parallel machine (**experimental**).        |
+| `createReducer`         | Build a reducer from a map of event name to handler.                      |
+| `ALL`                   | Symbol used as a state key for transitions that apply in every state.     |
 
 ### `createMachine(initialState, transitions, options?)`
 
 - `initialState`: the starting state.
 - `transitions`: `{ [state]: { [event]: candidate | candidate[] } }`.
 - `options.context`: `() => ({ [key]: WritableAtom })` context creator.
+- `options.reducer`: `(get, event, payload, context, transition) => Partial<context>`,
+  or a map of event name to `(get, payload, context, transition)` handler. Runs
+  when an event takes a transition to fold it into context.
 - Returns a `Machine`: call it with an optional `{ context }` to create a
   `MachineAtom`.
 
@@ -339,43 +489,45 @@ The combined atom exposes `atoms` (per-child machine atoms) and a merged
 A writable atom whose read value is the state and whose write value is the
 event. Additional members:
 
-| Member         | Description                                                        |
-| -------------- | ------------------------------------------------------------------ |
-| `stateAtom`    | Primitive state atom. Writing it jumps straight to a state.        |
-| `contextAtom`  | Writable context atom, updated with a partial context.             |
-| `contextAtoms` | The individual context atoms.                                      |
-| `dispatch`     | Writable atom taking `(event, payload?, { context? })`.            |
-| `matches`      | `(state \| state[]) => Atom<boolean>`.                             |
-| `select`       | `(state, context) => R` mapped to `Atom<R>`.                       |
+| Member         | Description                                                 |
+| -------------- | ----------------------------------------------------------- |
+| `stateAtom`    | Primitive state atom. Writing it jumps straight to a state. |
+| `contextAtom`  | Writable context atom, updated with a partial context.      |
+| `contextAtoms` | The individual context atoms.                               |
+| `dispatch`     | Writable atom taking `(event, payload?, { context? })`.     |
+| `matches`      | `(state \| state[]) => Atom<boolean>`.                      |
+| `select`       | `(state, context) => R` mapped to `Atom<R>`.                |
 
 ### `createActor(machine, { store, context? })`
 
 Returns an `Actor` with:
 
-| Member                       | Description                                                      |
-| ---------------------------- | ---------------------------------------------------------------- |
-| `dispatch(event, payload?, opts?)` | Dispatch an event and return the new state.               |
-| `getState()`                 | Current state.                                                   |
-| `getContext()`               | Current context.                                                 |
-| `matches(state \| state[])`  | Whether the current state matches.                               |
-| `subscribe(listener)`        | Subscribe to snapshots; returns an unsubscribe function.         |
-| `stateAtom` / `contextAtom` / `contextAtoms` | The underlying atoms.                          |
+| Member                                       | Description                                              |
+| -------------------------------------------- | -------------------------------------------------------- |
+| `dispatch(event, payload?, opts?)`           | Dispatch an event and return the new state.              |
+| `getState()`                                 | Current state.                                           |
+| `getContext()`                               | Current context.                                         |
+| `matches(state \| state[])`                  | Whether the current state matches.                       |
+| `subscribe(listener)`                        | Subscribe to snapshots; returns an unsubscribe function. |
+| `stateAtom` / `contextAtom` / `contextAtoms` | The underlying atoms.                                    |
 
 ### Types
 
-| Export                   | Description                                              |
-| ------------------------ | -------------------------------------------------------- |
-| `Machine` / `MachineAtom`| Machine factory and its atom.                            |
-| `Actor` / `ActorSnapshot` / `ActorListener` | Actor and its subscription types.      |
-| `CreateMachineOptions`   | Options for `createMachine`.                             |
-| `CreateActorOptions`     | Per-instance options for a machine factory.              |
-| `CreateActorStoreOptions`| Options for `createActor`.                               |
-| `ContextData` / `ContextAtoms` / `ContextAtomsCreator` / `ContextAtom` | Context types. |
-| `Transitions` / `TransitionCandidate` / `TransitionGuard` / `TransitionResolver` / `TransitionSpec` / `TransitionArgs` | Transition types. |
-| `StatesOf` / `EventsOf` / `ExtractState` / `ExtractEvent` | Inference helpers.               |
-| `DispatchArgs` / `DispatchOptions` / `DispatchArgsWithContext` | Dispatch argument types.    |
-| `EventName` / `EventMap` / `MachineStatePrimitive` / `Store` | Supporting types.                |
-| `ParallelChildMachines` / `ParallelMachineState` / `ParallelMachineEvent` / `ParallelEventMap` / `ParallelMachineAtoms` / `ParallelMachineAtom` | Experimental parallel types. |
+| Export                                                                                                                                          | Description                                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `Machine` / `MachineAtom`                                                                                                                       | Machine factory and its atom.               |
+| `Actor` / `ActorSnapshot` / `ActorListener`                                                                                                     | Actor and its subscription types.           |
+| `CreateMachineOptions`                                                                                                                          | Options for `createMachine`.                |
+| `CreateActorOptions`                                                                                                                            | Per-instance options for a machine factory. |
+| `CreateActorStoreOptions`                                                                                                                       | Options for `createActor`.                  |
+| `ContextData` / `ContextAtoms` / `ContextAtomsCreator` / `ContextAtom`                                                                          | Context types.                              |
+| `ContextReducer`                                                                                                                                | Machine-level event reducer type.           |
+| `ReducerHandler` / `ReducerMap` / `ReducerMapInput` / `ReducerInput` / `ReducerTransition` / `MergeEvents`                                      | Reducer types.                              |
+| `Transitions` / `TransitionCandidate` / `TransitionGuard` / `TransitionResolver` / `TransitionSpec` / `TransitionArgs`                          | Transition types.                           |
+| `StatesOf` / `EventsOf` / `ExtractState` / `ExtractEvent`                                                                                       | Inference helpers.                          |
+| `DispatchArgs` / `DispatchOptions` / `DispatchArgsWithContext`                                                                                  | Dispatch argument types.                    |
+| `EventName` / `EventMap` / `MachineStatePrimitive` / `Store`                                                                                    | Supporting types.                           |
+| `ParallelChildMachines` / `ParallelMachineState` / `ParallelMachineEvent` / `ParallelEventMap` / `ParallelMachineAtoms` / `ParallelMachineAtom` | Experimental parallel types.                |
 
 ## Scripts
 

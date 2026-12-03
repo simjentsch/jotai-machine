@@ -141,12 +141,127 @@ type DispatchArgsWithContext<
   ]
 }[keyof Events]
 
+// The states around a taken transition. `prev` is the state before the event,
+// `next` the state it moved to, so a reducer can tell a real change from a
+// self-loop (where `prev === next`).
+type ReducerTransition<State> = {
+  prev: State
+  next: State
+}
+
+// A machine-level reducer. Runs when a dispatched event takes a transition and
+// merges the returned partial into the context. Returning `void` leaves the
+// context untouched. Events that match no transition do not run the reducer.
+type ContextReducer<
+  Context extends ContextData,
+  State = MachineStatePrimitive,
+> = (
+  get: Getter,
+  event: EventName,
+  payload: unknown,
+  context: Readonly<Context>,
+  transition: ReducerTransition<State>
+) => Partial<Context> | void
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// A single handler in a `ReducerMap`, keyed by event. `Payload` is the event's
+// payload when the map is used inside `createMachine`, so it only has to be
+// declared on the transition. Standalone maps (`createReducer`) fall back to
+// `any` so a handler can annotate its own payload.
+type ReducerHandler<
+  Context extends ContextData,
+  State = MachineStatePrimitive,
+  Payload = any,
+> = (
+  get: Getter,
+  payload: Payload,
+  context: Readonly<Context>,
+  transition: ReducerTransition<State>
+) => Partial<Context> | void
+
+// A map of event name to reducer handler. `Events` types each handler's payload
+// from the machine's events and constrains the keys to the event names. The
+// `never` branch keeps an event-less machine from widening the map to `{}`,
+// which would make any function assignable to it.
+type ReducerMap<
+  Context extends ContextData,
+  State = MachineStatePrimitive,
+  Events extends EventMap = Record<EventName, any>,
+> = keyof Events extends never
+  ? never
+  : {
+      [E in keyof Events]?: ReducerHandler<Context, State, Events[E]>
+    }
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+// What the `createMachine` `reducer` option accepts: a single function that
+// sees the event, or a map keyed by event.
+type ReducerInput<
+  Context extends ContextData,
+  State = MachineStatePrimitive,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  Events extends EventMap = Record<EventName, any>,
+> = ContextReducer<Context, State> | ReducerMap<Context, State, Events>
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// The payload a reducer handler declared, taken from its second parameter.
+type HandlerPayload<Handler> = Handler extends (...args: any) => any
+  ? Parameters<Handler>[1]
+  : never
+
+type IsAny<Value> = 0 extends 1 & Value ? true : false
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+// A handler's declared payload, or `void` when it did not annotate one. An
+// unannotated handler gets `any` contextually, and `any` means "fall back to
+// the transition's payload".
+type DeclaredPayload<Handler> =
+  IsAny<HandlerPayload<Handler>> extends true ? void : HandlerPayload<Handler>
+
+// Contextual type for the reducer map argument. Events whose payload is defined
+// by a transition keep that payload; events that only appear as a plain target
+// get `any`, so the handler can declare the payload instead.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type ReducerMapInput<
+  Context extends ContextData,
+  State,
+  Events extends EventMap,
+> = keyof Events extends never
+  ? never
+  : {
+      [E in keyof Events]?: [Events[E]] extends [void]
+        ? ReducerHandler<Context, State, any>
+        : ReducerHandler<Context, State, Events[E]>
+    }
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+// The machine's event map with reducer-declared payloads folded in. A payload
+// defined by a transition wins; a `void` transition payload falls back to the
+// reducer handler's declared payload.
+type MergeEvents<Events extends EventMap, R> = {
+  [E in keyof Events]: [Events[E]] extends [void]
+    ? E extends keyof R
+      ? DeclaredPayload<NonNullable<R[E]>>
+      : void
+    : Events[E]
+}
+
 type Machine<State, Events extends EventMap, Context extends ContextData> = (
   actorOptions?: CreateActorOptions<Context>
 ) => MachineAtom<State, Events, Context>
 
-type CreateMachineOptions<C extends ContextData> = {
+// `R` is the raw reducer argument. It is a separate type parameter so its
+// per-handler payload annotations can be read back out and merged into the
+// machine's events (see `MergeEvents`).
+type CreateMachineOptions<
+  C extends ContextData,
+  State = MachineStatePrimitive,
+  Events extends EventMap = EventMap,
+  R = ReducerMapInput<C, State, Events>,
+> = {
   context?: ContextAtomsCreator<C>
+  // `NoInfer` keeps the reducer from contributing to `C` or `Events`.
+  reducer?: ContextReducer<NoInfer<C>, State> | R
 }
 
 type CreateActorOptions<C extends ContextData> = {
@@ -242,6 +357,13 @@ export type {
   CreateMachineOptions,
   CreateActorOptions,
   CreateActorStoreOptions,
+  ContextReducer,
+  ReducerHandler,
+  ReducerMap,
+  ReducerMapInput,
+  ReducerInput,
+  ReducerTransition,
+  MergeEvents,
   ActorSnapshot,
   ActorListener,
   Actor,

@@ -305,3 +305,66 @@ describe('createActor edge cases', () => {
     actor.dispatch('SPEED_UP', { by: 'fast' })
   })
 })
+
+describe('reducer edge cases', () => {
+  test('a reducer on a context-less machine does not throw', () => {
+    const machine = createMachine(
+      'a',
+      { a: { GO: 'b' }, b: {} },
+      {
+        reducer: () => ({}),
+      }
+    )
+    const machineAtom = machine()
+
+    store.set(machineAtom, 'GO')
+
+    expect(store.get(machineAtom)).toBe('b')
+    expect(store.get(machineAtom.contextAtom)).toEqual({})
+  })
+
+  test('machine instances keep independent reducer state', () => {
+    const machine = createMachine(
+      'a',
+      { a: { GO: 'a' } },
+      {
+        context: () => ({ count: atom(0) }),
+        reducer: (_get, _event, _payload, context) => ({
+          count: context.count + 1,
+        }),
+      }
+    )
+    const first = machine()
+    const second = machine()
+
+    store.set(first, 'GO')
+    store.set(first, 'GO')
+    store.set(second, 'GO')
+
+    expect(store.get(first.contextAtom)).toEqual({ count: 2 })
+    expect(store.get(second.contextAtom)).toEqual({ count: 1 })
+  })
+
+  test('reducer changes alone do not notify state subscribers', () => {
+    const machine = createMachine(
+      'a',
+      { a: { PING: 'a' } },
+      {
+        context: () => ({ count: atom(0) }),
+        reducer: (_get, _event, _payload, context) => ({
+          count: context.count + 1,
+        }),
+      }
+    )
+    const actor = createActor(machine, { store })
+    const listener = vi.fn()
+    actor.subscribe(listener)
+
+    // `PING` is a self-transition: it runs the reducer but leaves the state
+    // unchanged, so no state subscriber is notified.
+    actor.dispatch('PING')
+
+    expect(listener).not.toHaveBeenCalled()
+    expect(actor.getContext()).toEqual({ count: 1 })
+  })
+})

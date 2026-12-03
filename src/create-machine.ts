@@ -3,6 +3,7 @@ import type { Getter, WritableAtom } from 'jotai/vanilla'
 
 import type {
   ContextData,
+  ContextReducer,
   CreateActorOptions,
   CreateMachineOptions,
   DispatchArgsWithContext,
@@ -12,10 +13,14 @@ import type {
   Machine,
   MachineAtom,
   MachineStatePrimitive,
+  MergeEvents,
+  ReducerMap,
+  ReducerMapInput,
   StatesOf,
   Transitions,
 } from './types'
 import { machineContextAtom } from './utils/machine-context-atom'
+import { createReducer } from './utils/create-reducer'
 
 const ALL = Symbol('ALL')
 
@@ -24,11 +29,21 @@ const createMachine =
     Initial extends MachineStatePrimitive,
     Context extends ContextData = Record<string, never>,
     const T extends Transitions<Context> = Transitions<Context>,
+    R extends ReducerMapInput<
+      Context,
+      Initial | StatesOf<T>,
+      EventsOf<T>
+    > = ReducerMapInput<Context, Initial | StatesOf<T>, EventsOf<T>>,
   >(
     initialState: Initial,
     transitions: T,
-    createOptions: CreateMachineOptions<Context> = {}
-  ): Machine<Initial | StatesOf<T>, EventsOf<T>, Context> =>
+    createOptions: CreateMachineOptions<
+      Context,
+      Initial | StatesOf<T>,
+      EventsOf<T>,
+      R
+    > = {}
+  ): Machine<Initial | StatesOf<T>, MergeEvents<EventsOf<T>, R>, Context> =>
   (actorOptions: CreateActorOptions<Context> = {}) => {
     type State = Initial | StatesOf<T>
     const stateTable = transitions as Transitions<Context>
@@ -37,6 +52,20 @@ const createMachine =
       createOptions.context,
       actorOptions.context
     )
+
+    // Normalize the reducer option: a function is used as-is, a map is folded
+    // into a single function by `createReducer`. The map's payload types are
+    // derived from the events, so the cast only erases that per-key typing at
+    // the call boundary.
+    const reducerInput = createOptions.reducer
+    const reducer: ContextReducer<Context, State> | undefined =
+      typeof reducerInput === 'function'
+        ? reducerInput
+        : reducerInput
+          ? createReducer<Context, State>(
+              reducerInput as unknown as ReducerMap<Context, State>
+            )
+          : undefined
 
     const isGuard = (
       candidate: unknown
@@ -105,6 +134,15 @@ const createMachine =
         const nextState = resolveSpec(spec, get, payload, get(contextAtom))
 
         if (nextState !== undefined) {
+          // The reducer only runs for a taken transition. Guards and resolvers
+          // above read the pre-event context; the partial commits here.
+          const reduced = reducer?.(get, event, payload, get(contextAtom), {
+            prev: currentState,
+            next: nextState,
+          })
+          if (reduced) {
+            set(contextAtom, reduced)
+          }
           set(stateAtom, nextState)
           return nextState
         }
@@ -120,6 +158,7 @@ const createMachine =
       (get) => get(stateAtom),
       (get, set, event, payload, options) => {
         set(transitionAtomBase, event, payload)
+        // Explicit dispatch context wins over the reducer's partial.
         if (options?.context) {
           set(contextAtom, options.context)
         }
@@ -132,12 +171,14 @@ const createMachine =
       return atom((get) => candidates.includes(get(stateAtom)))
     }
 
-    const select = <R>(fn: (state: State, context: Context) => R) =>
+    const select = <Result>(fn: (state: State, context: Context) => Result) =>
       atom((get) => fn(get(stateAtom), get(contextAtom)))
+
+    type MergedEvents = MergeEvents<EventsOf<T>, R>
 
     const transitionAtom = transitionAtomBase as unknown as MachineAtom<
       State,
-      EventsOf<T>,
+      MergedEvents,
       Context
     >
 
@@ -148,7 +189,7 @@ const createMachine =
     transitionAtom.select = select
     transitionAtom.dispatch = dispatchAtom as WritableAtom<
       State,
-      DispatchArgsWithContext<EventsOf<T>, Context>,
+      DispatchArgsWithContext<MergedEvents, Context>,
       State
     >
 

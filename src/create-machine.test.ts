@@ -2,6 +2,7 @@ import { atom, createStore } from 'jotai/vanilla'
 import { expectTypeOf } from 'vitest'
 import { ALL, createMachine } from './create-machine'
 import type { ExtractEvent, ExtractState } from './types'
+import { createReducer } from './utils/create-reducer'
 
 let store: ReturnType<typeof createStore>
 
@@ -458,4 +459,427 @@ test('Resolve a transition callback with the Jotai getter', () => {
   store.set(thresholdAtom, -1)
   store.set(machineAtom, 'HEAT')
   expect(store.get(machineAtom)).toBe('cold')
+})
+
+test('Reducer updates context on a dispatch', () => {
+  const machine = createMachine(
+    'idling',
+    {
+      idling: { SPEED_UP: 'slow' },
+      slow: {},
+    },
+    {
+      context: () => ({ speed: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        speed: context.speed + 10,
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'SPEED_UP')
+  expect(store.get(machineAtom)).toBe('slow')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ speed: 10 })
+})
+
+test('Reducer does not run when no transition matches', () => {
+  const machine = createMachine(
+    'idling',
+    {
+      idling: { SPEED_UP: 'slow' },
+      slow: { SLOW_DOWN: 'idling' },
+    },
+    {
+      context: () => ({ ticks: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        ticks: context.ticks + 1,
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  // `SLOW_DOWN` is not defined for 'idling', so the event is ignored and the
+  // reducer does not run.
+  store.set(machineAtom, 'SLOW_DOWN')
+  expect(store.get(machineAtom)).toBe('idling')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ ticks: 0 })
+
+  // A taken transition runs the reducer.
+  store.set(machineAtom, 'SPEED_UP')
+  expect(store.get(machineAtom)).toBe('slow')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ ticks: 1 })
+})
+
+test('Reducer does not run when a guard blocks the transition', () => {
+  const machine = createMachine(
+    'locked',
+    {
+      locked: {
+        UNLOCK: {
+          target: 'unlocked',
+          when: (_get, payload: { key: string }) => payload.key === 'ok',
+        },
+      },
+      unlocked: {},
+    },
+    {
+      context: () => ({ attempts: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        attempts: context.attempts + 1,
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  // The guard rejects the event, so no transition is taken and the reducer
+  // does not run.
+  store.set(machineAtom, 'UNLOCK', { key: 'nope' })
+  expect(store.get(machineAtom)).toBe('locked')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ attempts: 0 })
+
+  // The guard passes, so the transition is taken and the reducer runs.
+  store.set(machineAtom, 'UNLOCK', { key: 'ok' })
+  expect(store.get(machineAtom)).toBe('unlocked')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ attempts: 1 })
+})
+
+test('Reducer receives the transition states', () => {
+  const seen: Array<{ prev: string; next: string }> = []
+
+  const machine = createMachine(
+    'a',
+    {
+      a: { GO: 'b' },
+      b: { GO: 'b' },
+    },
+    {
+      context: () => ({ count: atom(0) }),
+      reducer: (_get, _event, _payload, context, { prev, next }) => {
+        seen.push({ prev, next })
+        return { count: context.count + 1 }
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'GO')
+  store.set(machineAtom, 'GO')
+
+  expect(seen).toEqual([
+    { prev: 'a', next: 'b' },
+    { prev: 'b', next: 'b' },
+  ])
+})
+
+test('Guards read the context before the reducer runs', () => {
+  const machine = createMachine(
+    'start',
+    {
+      start: {
+        GO: {
+          target: 'ready',
+          when: (_get, _payload, context) => context.count < 1,
+        },
+      },
+      ready: {},
+    },
+    {
+      context: () => ({ count: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        count: context.count + 1,
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'GO')
+  expect(store.get(machineAtom)).toBe('ready')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ count: 1 })
+})
+
+test('Explicit dispatch context overrides the reducer', () => {
+  const machine = createMachine(
+    'a',
+    { a: { GO: 'b' }, b: {} },
+    {
+      context: () => ({ count: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        count: context.count + 1,
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom.dispatch, 'GO', undefined, {
+    context: { count: 99 },
+  })
+  expect(store.get(machineAtom.contextAtom)).toEqual({ count: 99 })
+})
+
+test('Reducer returning void leaves the context untouched', () => {
+  const machine = createMachine(
+    'a',
+    { a: { GO: 'b' }, b: {} },
+    {
+      context: () => ({ count: atom(7) }),
+      reducer: () => undefined,
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'GO')
+  expect(store.get(machineAtom)).toBe('b')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ count: 7 })
+})
+
+test('Reducer reads the getter, event and payload', () => {
+  const factorAtom = atom(3)
+
+  const machine = createMachine(
+    'a',
+    {
+      a: { ADD: (_get, payload: { n: number }) => (payload.n > 0 ? 'a' : 'b') },
+      b: {},
+    },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer: (get, event, payload, context) => {
+        if (event === 'ADD') {
+          return {
+            total:
+              context.total + (payload as { n: number }).n * get(factorAtom),
+          }
+        }
+        return undefined
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'ADD', { n: 2 })
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 6 })
+})
+
+test('Reducer return type is checked against the context', () => {
+  const machine = createMachine(
+    'a',
+    { a: { GO: 'a' } },
+    {
+      context: () => ({ count: atom(0) }),
+      // @ts-expect-error a function reducer is not a map, and this key is unknown
+      reducer: () => ({ nope: 1 }),
+    }
+  )
+
+  expect(machine).toBeDefined()
+})
+
+test('Reducer map infers the payload from the transition', () => {
+  const machine = createMachine(
+    'a',
+    {
+      a: {
+        ADD: (_get, _payload: { n: number; label: string }) => 'a',
+      },
+    },
+    {
+      context: () => ({ total: atom(0), lastLabel: atom('') }),
+      reducer: {
+        // No payload annotation here: it comes from the transition above.
+        ADD: (_get, payload, context) => {
+          expectTypeOf(payload).toEqualTypeOf<{
+            n: number
+            label: string
+          }>()
+          return { total: context.total + payload.n, lastLabel: payload.label }
+        },
+      },
+    }
+  )
+
+  const machineAtom = machine()
+  store.set(machineAtom, 'ADD', { n: 2, label: 'x' })
+  expect(store.get(machineAtom.contextAtom)).toEqual({
+    total: 2,
+    lastLabel: 'x',
+  })
+})
+
+test('Reducer map rejects unknown event keys', () => {
+  createMachine(
+    'a',
+    { a: { GO: 'a' } },
+    {
+      context: () => ({ count: atom(0) }),
+      reducer: {
+        // @ts-expect-error unknown event
+        NOPE: () => ({ count: 1 }),
+      },
+    }
+  )
+})
+
+test('Reducer map can declare a payload the transition does not', () => {
+  const machine = createMachine(
+    'a',
+    // `ADD` is a plain target, so the transition does not type its payload.
+    { a: { ADD: 'a' } },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer: {
+        ADD: (_get, payload: { n: number }, context) => ({
+          total: context.total + payload.n,
+        }),
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  // The payload type flows from the reducer into the dispatch signature.
+  store.set(machineAtom, 'ADD', { n: 3 })
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 3 })
+
+  // @ts-expect-error the reducer declared `{ n: number }`
+  store.set(machineAtom, 'ADD', { n: 'x' })
+})
+
+test('Reducer map mixes transition payloads and reducer payloads', () => {
+  const machine = createMachine(
+    'a',
+    {
+      a: {
+        FROM_TRANSITION: (_get, _payload: { n: number }) => 'a',
+        FROM_REDUCER: 'a',
+      },
+    },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer: {
+        // Payload comes from the transition above.
+        FROM_TRANSITION: (_get, payload, context) => {
+          expectTypeOf(payload).toEqualTypeOf<{ n: number }>()
+          return { total: context.total + payload.n }
+        },
+        // Payload declared here; flows back into dispatch.
+        FROM_REDUCER: (_get, payload: { n: number }, context) => ({
+          total: context.total + payload.n,
+        }),
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'FROM_TRANSITION', { n: 1 })
+  store.set(machineAtom, 'FROM_REDUCER', { n: 2 })
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 3 })
+})
+
+test('Reducer map reduces context per event', () => {
+  const machine = createMachine(
+    'idle',
+    {
+      idle: {
+        ADD: (_get, payload: { n: number }) =>
+          payload.n > 0 ? 'positive' : 'idle',
+      },
+      positive: {
+        ADD: (_get, payload: { n: number }) =>
+          payload.n > 0 ? 'positive' : 'idle',
+        RESET: 'idle',
+      },
+    },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer: {
+        ADD: (_get, payload: { n: number }, context) => ({
+          total: context.total + payload.n,
+        }),
+        RESET: () => ({ total: 0 }),
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'ADD', { n: 5 })
+  expect(store.get(machineAtom)).toBe('positive')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 5 })
+
+  store.set(machineAtom, 'ADD', { n: 2 })
+  expect(store.get(machineAtom)).toBe('positive')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 7 })
+
+  store.set(machineAtom, 'RESET')
+  expect(store.get(machineAtom)).toBe('idle')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 0 })
+})
+
+test('Reducer map only handles defined events', () => {
+  const machine = createMachine(
+    'idle',
+    {
+      idle: {
+        ADD: (_get, payload: { n: number }) =>
+          payload.n > 0 ? 'done' : 'idle',
+      },
+      done: { PING: 'done' },
+    },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer: {
+        ADD: (_get, payload: { n: number }, context) => ({
+          total: context.total + payload.n,
+        }),
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'ADD', { n: 3 })
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 3 })
+
+  // `PING` has no handler in the map, so the context is left untouched.
+  store.set(machineAtom, 'PING')
+  expect(store.get(machineAtom)).toBe('done')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 3 })
+})
+
+test('createReducer builds a function reducer from a map', () => {
+  const reducer = createReducer<{ total: number }>({
+    ADD: (_get, payload: { n: number }, context) => ({
+      total: context.total + payload.n,
+    }),
+  })
+
+  const machine = createMachine(
+    'idle',
+    {
+      idle: {
+        ADD: (_get, payload: { n: number }) =>
+          payload.n > 0 ? 'done' : 'idle',
+      },
+      done: { RESET: 'idle' },
+    },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer,
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'ADD', { n: 4 })
+  expect(store.get(machineAtom)).toBe('done')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 4 })
 })
