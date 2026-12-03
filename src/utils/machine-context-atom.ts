@@ -1,18 +1,12 @@
 import { atom } from 'jotai/vanilla'
-import type {
-  ContextAtom,
-  ContextAtoms,
-  ContextAtomsCreator,
-  ContextData,
-} from '../types'
+import type { ContextAtom, ContextAtoms, ContextAtomsCreator, ContextData } from '../types'
 import { pick } from './pick'
 
 const machineContextAtom = <Context extends ContextData>(
   contextCreator?: ContextAtomsCreator<Context>,
   actorContext?: Partial<ContextAtoms<Context>>
 ): [ContextAtom<Context>, ContextAtoms<Context>] => {
-  const machineContextAtoms: ContextAtoms<Context> | undefined =
-    contextCreator?.()
+  const machineContextAtoms: ContextAtoms<Context> | undefined = contextCreator?.()
   const machineContextKeys = (
     machineContextAtoms ? Object.keys(machineContextAtoms) : []
   ) as (keyof Context)[]

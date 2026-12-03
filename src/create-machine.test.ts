@@ -252,8 +252,7 @@ test('Infers the state union, event keys and context keys', () => {
 test('Infers the payload type from the transition resolver', () => {
   const machine = createMachine('idling', {
     idling: {
-      SPEED_UP: (get, payload: { by: number }) =>
-        payload.by >= 10 ? 'fast' : 'slow',
+      SPEED_UP: (get, payload: { by: number }) => (payload.by >= 10 ? 'fast' : 'slow'),
     },
     slow: { SLOW_DOWN: 'idling' },
     fast: { SLOW_DOWN: 'slow' },
@@ -369,8 +368,7 @@ test('Guards that do not match leave the state unchanged', () => {
 test('Resolvers returning undefined leave the state unchanged', () => {
   const machine = createMachine('waiting', {
     waiting: {
-      TRY: (get, payload: { ready: boolean }) =>
-        payload.ready ? 'ready' : undefined,
+      TRY: (get, payload: { ready: boolean }) => (payload.ready ? 'ready' : undefined),
     },
     ready: {},
   })
@@ -401,8 +399,7 @@ test('Set context alongside a dispatch with the dispatch sugar', () => {
     'idling',
     {
       idling: {
-        SPEED_UP: (get, payload: { by: number }) =>
-          payload.by >= 10 ? 'fast' : 'slow',
+        SPEED_UP: (get, payload: { by: number }) => (payload.by >= 10 ? 'fast' : 'slow'),
       },
       slow: { SPEED_UP: 'fast', SLOW_DOWN: 'idling' },
       fast: { SLOW_DOWN: 'slow' },
@@ -653,8 +650,7 @@ test('Reducer reads the getter, event and payload', () => {
       reducer: (get, event, payload, context) => {
         if (event === 'ADD') {
           return {
-            total:
-              context.total + (payload as { n: number }).n * get(factorAtom),
+            total: context.total + (payload as { n: number }).n * get(factorAtom),
           }
         }
         return undefined
@@ -789,12 +785,10 @@ test('Reducer map reduces context per event', () => {
     'idle',
     {
       idle: {
-        ADD: (_get, payload: { n: number }) =>
-          payload.n > 0 ? 'positive' : 'idle',
+        ADD: (_get, payload: { n: number }) => (payload.n > 0 ? 'positive' : 'idle'),
       },
       positive: {
-        ADD: (_get, payload: { n: number }) =>
-          payload.n > 0 ? 'positive' : 'idle',
+        ADD: (_get, payload: { n: number }) => (payload.n > 0 ? 'positive' : 'idle'),
         RESET: 'idle',
       },
     },
@@ -829,8 +823,7 @@ test('Reducer map only handles defined events', () => {
     'idle',
     {
       idle: {
-        ADD: (_get, payload: { n: number }) =>
-          payload.n > 0 ? 'done' : 'idle',
+        ADD: (_get, payload: { n: number }) => (payload.n > 0 ? 'done' : 'idle'),
       },
       done: { PING: 'done' },
     },
@@ -866,8 +859,7 @@ test('createReducer builds a function reducer from a map', () => {
     'idle',
     {
       idle: {
-        ADD: (_get, payload: { n: number }) =>
-          payload.n > 0 ? 'done' : 'idle',
+        ADD: (_get, payload: { n: number }) => (payload.n > 0 ? 'done' : 'idle'),
       },
       done: { RESET: 'idle' },
     },

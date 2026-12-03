@@ -80,10 +80,7 @@ describe('guard ordering and fallbacks', () => {
   test('falls through a resolver that returns undefined to the next candidate', () => {
     const machine = createMachine('a', {
       a: {
-        GO: [
-          (get, payload: { ok: boolean }) => (payload.ok ? 'b' : undefined),
-          'c',
-        ],
+        GO: [(get, payload: { ok: boolean }) => (payload.ok ? 'b' : undefined), 'c'],
       },
       b: {},
       c: {},
@@ -210,9 +207,7 @@ describe('matches and select', () => {
     )
     const machineAtom = machine()
 
-    const label = machineAtom.select(
-      (state, context) => `${state}:${context.fastSpeed}`
-    )
+    const label = machineAtom.select((state, context) => `${state}:${context.fastSpeed}`)
 
     expect(store.get(label)).toBe('idling:100')
 
@@ -228,8 +223,7 @@ const actorMachine = createMachine(
   'idling',
   {
     idling: {
-      SPEED_UP: (get, payload: { by: number }) =>
-        payload.by >= 10 ? 'fast' : 'slow',
+      SPEED_UP: (get, payload: { by: number }) => (payload.by >= 10 ? 'fast' : 'slow'),
     },
     slow: { SPEED_UP: 'fast', SLOW_DOWN: 'idling' },
     fast: { SLOW_DOWN: 'slow' },

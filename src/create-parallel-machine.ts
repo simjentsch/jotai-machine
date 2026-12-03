@@ -19,9 +19,7 @@ import {
  * `createMachine` for production code.
  */
 const createParallelMachine =
-  <const TChildMachines extends ParallelChildMachines>(
-    childMachines: TChildMachines
-  ) =>
+  <const TChildMachines extends ParallelChildMachines>(childMachines: TChildMachines) =>
   (actorOptions: CreateActorOptions<ParallelContext<TChildMachines>> = {}) => {
     type Event = ExtractEvent<TChildMachines[keyof TChildMachines]>
     type Context = ParallelContext<TChildMachines>
@@ -45,10 +43,7 @@ const createParallelMachine =
       },
       (_get, set, newContext: Partial<Context>) => {
         for (const key in childAtoms) {
-          set(
-            childAtoms[key as keyof typeof childAtoms].contextAtom,
-            newContext
-          )
+          set(childAtoms[key as keyof typeof childAtoms].contextAtom, newContext)
         }
       }
     )

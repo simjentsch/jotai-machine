@@ -1,10 +1,5 @@
 import type { Atom, Getter, PrimitiveAtom, WritableAtom } from 'jotai/vanilla'
-import type {
-  ContextAtom,
-  ContextAtoms,
-  ContextAtomsCreator,
-  ContextData,
-} from './context'
+import type { ContextAtom, ContextAtoms, ContextAtomsCreator, ContextData } from './context'
 
 type MachineStatePrimitive = string | symbol | boolean
 type EventName = string | symbol
@@ -60,9 +55,7 @@ type CandidateInput<Context> =
     }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-type SpecInput<Context> =
-  | CandidateInput<Context>
-  | ReadonlyArray<CandidateInput<Context>>
+type SpecInput<Context> = CandidateInput<Context> | ReadonlyArray<CandidateInput<Context>>
 
 type TransitionsInput<Context> = {
   [state: string | symbol]: {
@@ -85,8 +78,7 @@ type CandidateState<C> = C extends (
     ? S
     : C
 
-type SpecState<S> =
-  S extends ReadonlyArray<infer C> ? CandidateState<C> : CandidateState<S>
+type SpecState<S> = S extends ReadonlyArray<infer C> ? CandidateState<C> : CandidateState<S>
 
 type StatesOf<T> = {
   [K in keyof T]: { [E in keyof T[K]]: SpecState<T[K][E]> }[keyof T[K]]
@@ -102,8 +94,7 @@ type CandidatePayload<C> = C extends {
     : never
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-type SpecPayload<S> =
-  S extends ReadonlyArray<infer C> ? CandidatePayload<C> : CandidatePayload<S>
+type SpecPayload<S> = S extends ReadonlyArray<infer C> ? CandidatePayload<C> : CandidatePayload<S>
 
 type EventNamesOf<T> = { [S in keyof T]: keyof T[S] }[keyof T] & EventName
 
@@ -114,9 +105,7 @@ type EventPayload<T, E extends EventName> = {
 // Every event name used anywhere in the transitions, mapped to its payload.
 // Events that only ever have plain targets or payload-less resolvers get `void`.
 type EventsOf<T> = {
-  [E in EventNamesOf<T>]: [EventPayload<T, E>] extends [never]
-    ? void
-    : EventPayload<T, E>
+  [E in EventNamesOf<T>]: [EventPayload<T, E>] extends [never] ? void : EventPayload<T, E>
 }
 
 // Dispatch arguments are a union of tuples so the payload is checked per event
@@ -130,15 +119,8 @@ type DispatchOptions<Context extends ContextData> = {
 }
 
 // Same as `DispatchArgs`, plus the optional context sugar used by `dispatch`.
-type DispatchArgsWithContext<
-  Events extends EventMap,
-  Context extends ContextData,
-> = {
-  [E in keyof Events]: [
-    event: E,
-    payload?: Events[E],
-    options?: DispatchOptions<Context>,
-  ]
+type DispatchArgsWithContext<Events extends EventMap, Context extends ContextData> = {
+  [E in keyof Events]: [event: E, payload?: Events[E], options?: DispatchOptions<Context>]
 }[keyof Events]
 
 // The states around a taken transition. `prev` is the state before the event,
@@ -152,10 +134,7 @@ type ReducerTransition<State> = {
 // A machine-level reducer. Runs when a dispatched event takes a transition and
 // merges the returned partial into the context. Returning `void` leaves the
 // context untouched. Events that match no transition do not run the reducer.
-type ContextReducer<
-  Context extends ContextData,
-  State = MachineStatePrimitive,
-> = (
+type ContextReducer<Context extends ContextData, State = MachineStatePrimitive> = (
   get: Getter,
   event: EventName,
   payload: unknown,
@@ -168,11 +147,7 @@ type ContextReducer<
 // payload when the map is used inside `createMachine`, so it only has to be
 // declared on the transition. Standalone maps (`createReducer`) fall back to
 // `any` so a handler can annotate its own payload.
-type ReducerHandler<
-  Context extends ContextData,
-  State = MachineStatePrimitive,
-  Payload = any,
-> = (
+type ReducerHandler<Context extends ContextData, State = MachineStatePrimitive, Payload = any> = (
   get: Getter,
   payload: Payload,
   context: Readonly<Context>,
@@ -280,11 +255,11 @@ type ExtractEvent<T> =
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   T extends Machine<any, infer Events, any> ? keyof Events & EventName : never
 
-type MachineAtom<
+type MachineAtom<State, Events extends EventMap, Context extends ContextData> = WritableAtom<
   State,
-  Events extends EventMap,
-  Context extends ContextData,
-> = WritableAtom<State, DispatchArgs<Events>, State> & {
+  DispatchArgs<Events>,
+  State
+> & {
   // The primitive state atom. Writing it directly jumps to a state without
   // going through a transition.
   stateAtom: PrimitiveAtom<State>

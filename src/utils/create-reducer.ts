@@ -1,9 +1,4 @@
-import type {
-  ContextData,
-  ContextReducer,
-  MachineStatePrimitive,
-  ReducerMap,
-} from '../types'
+import type { ContextData, ContextReducer, MachineStatePrimitive, ReducerMap } from '../types'
 
 /**
  * Build a `ContextReducer` from a map of event name to handler. The context is
@@ -23,10 +18,7 @@ import type {
  * A map can also be passed straight to `createMachine`'s `reducer` option,
  * where the context is inferred from the `context` creator.
  */
-const createReducer = <
-  Context extends ContextData,
-  State = MachineStatePrimitive,
->(
+const createReducer = <Context extends ContextData, State = MachineStatePrimitive>(
   map: ReducerMap<Context, State>
 ): ContextReducer<Context, State> => {
   return (get, event, payload, context, transition) =>
