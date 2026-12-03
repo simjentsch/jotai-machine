@@ -203,3 +203,30 @@ test('Exposes the context atoms for advanced wiring', () => {
 
   expect(actor.getContext()).toEqual({ fastSpeed: 250, slowSpeed: 50 })
 })
+
+test('Reducer updates context through the actor', () => {
+  const store = createStore()
+  const reducible = createMachine(
+    'idling',
+    {
+      idling: { SPEED_UP: 'slow' },
+      slow: { SLOW_DOWN: 'idling' },
+    },
+    {
+      context: () => ({ ticks: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        ticks: context.ticks + 1,
+      }),
+    }
+  )
+  const actor = createActor(reducible, { store })
+
+  actor.dispatch('SPEED_UP')
+
+  expect(actor.getState()).toBe('slow')
+  expect(actor.getContext()).toEqual({ ticks: 1 })
+
+  actor.dispatch('SLOW_DOWN')
+
+  expect(actor.getContext()).toEqual({ ticks: 2 })
+})

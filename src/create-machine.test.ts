@@ -459,3 +459,195 @@ test('Resolve a transition callback with the Jotai getter', () => {
   store.set(machineAtom, 'HEAT')
   expect(store.get(machineAtom)).toBe('cold')
 })
+
+test('Reducer updates context on a dispatch', () => {
+  const machine = createMachine(
+    'idling',
+    {
+      idling: { SPEED_UP: 'slow' },
+      slow: {},
+    },
+    {
+      context: () => ({ speed: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        speed: context.speed + 10,
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'SPEED_UP')
+  expect(store.get(machineAtom)).toBe('slow')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ speed: 10 })
+})
+
+test('Reducer does not run when no transition matches', () => {
+  const machine = createMachine(
+    'idling',
+    {
+      idling: { SPEED_UP: 'slow' },
+      slow: { SLOW_DOWN: 'idling' },
+    },
+    {
+      context: () => ({ ticks: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        ticks: context.ticks + 1,
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  // `SLOW_DOWN` is not defined for 'idling', so the event is ignored and the
+  // reducer does not run.
+  store.set(machineAtom, 'SLOW_DOWN')
+  expect(store.get(machineAtom)).toBe('idling')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ ticks: 0 })
+
+  // A taken transition runs the reducer.
+  store.set(machineAtom, 'SPEED_UP')
+  expect(store.get(machineAtom)).toBe('slow')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ ticks: 1 })
+})
+
+test('Reducer does not run when a guard blocks the transition', () => {
+  const machine = createMachine(
+    'locked',
+    {
+      locked: {
+        UNLOCK: {
+          target: 'unlocked',
+          when: (_get, payload: { key: string }) => payload.key === 'ok',
+        },
+      },
+      unlocked: {},
+    },
+    {
+      context: () => ({ attempts: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        attempts: context.attempts + 1,
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  // The guard rejects the event, so no transition is taken and the reducer
+  // does not run.
+  store.set(machineAtom, 'UNLOCK', { key: 'nope' })
+  expect(store.get(machineAtom)).toBe('locked')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ attempts: 0 })
+
+  // The guard passes, so the transition is taken and the reducer runs.
+  store.set(machineAtom, 'UNLOCK', { key: 'ok' })
+  expect(store.get(machineAtom)).toBe('unlocked')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ attempts: 1 })
+})
+
+test('Guards read the context before the reducer runs', () => {
+  const machine = createMachine(
+    'start',
+    {
+      start: {
+        GO: {
+          target: 'ready',
+          when: (_get, _payload, context) => context.count < 1,
+        },
+      },
+      ready: {},
+    },
+    {
+      context: () => ({ count: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        count: context.count + 1,
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'GO')
+  expect(store.get(machineAtom)).toBe('ready')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ count: 1 })
+})
+
+test('Explicit dispatch context overrides the reducer', () => {
+  const machine = createMachine(
+    'a',
+    { a: { GO: 'b' }, b: {} },
+    {
+      context: () => ({ count: atom(0) }),
+      reducer: (_get, _event, _payload, context) => ({
+        count: context.count + 1,
+      }),
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom.dispatch, 'GO', undefined, {
+    context: { count: 99 },
+  })
+  expect(store.get(machineAtom.contextAtom)).toEqual({ count: 99 })
+})
+
+test('Reducer returning void leaves the context untouched', () => {
+  const machine = createMachine(
+    'a',
+    { a: { GO: 'b' }, b: {} },
+    {
+      context: () => ({ count: atom(7) }),
+      reducer: () => undefined,
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'GO')
+  expect(store.get(machineAtom)).toBe('b')
+  expect(store.get(machineAtom.contextAtom)).toEqual({ count: 7 })
+})
+
+test('Reducer reads the getter, event and payload', () => {
+  const factorAtom = atom(3)
+
+  const machine = createMachine(
+    'a',
+    {
+      a: { ADD: (_get, payload: { n: number }) => (payload.n > 0 ? 'a' : 'b') },
+      b: {},
+    },
+    {
+      context: () => ({ total: atom(0) }),
+      reducer: (get, event, payload, context) => {
+        if (event === 'ADD') {
+          return {
+            total:
+              context.total + (payload as { n: number }).n * get(factorAtom),
+          }
+        }
+        return undefined
+      },
+    }
+  )
+
+  const machineAtom = machine()
+
+  store.set(machineAtom, 'ADD', { n: 2 })
+  expect(store.get(machineAtom.contextAtom)).toEqual({ total: 6 })
+})
+
+test('Reducer return type is checked against the context', () => {
+  const machine = createMachine(
+    'a',
+    { a: {} },
+    {
+      context: () => ({ count: atom(0) }),
+      // @ts-expect-error unknown context key
+      reducer: () => ({ nope: 1 }),
+    }
+  )
+
+  expect(machine).toBeDefined()
+})

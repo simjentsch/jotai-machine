@@ -141,12 +141,23 @@ type DispatchArgsWithContext<
   ]
 }[keyof Events]
 
+// A machine-level reducer. Runs when a dispatched event takes a transition and
+// merges the returned partial into the context. Returning `void` leaves the
+// context untouched. Events that match no transition do not run the reducer.
+type ContextReducer<Context extends ContextData> = (
+  get: Getter,
+  event: EventName,
+  payload: unknown,
+  context: Readonly<Context>
+) => Partial<Context> | void
+
 type Machine<State, Events extends EventMap, Context extends ContextData> = (
   actorOptions?: CreateActorOptions<Context>
 ) => MachineAtom<State, Events, Context>
 
 type CreateMachineOptions<C extends ContextData> = {
   context?: ContextAtomsCreator<C>
+  reducer?: ContextReducer<C>
 }
 
 type CreateActorOptions<C extends ContextData> = {
@@ -242,6 +253,7 @@ export type {
   CreateMachineOptions,
   CreateActorOptions,
   CreateActorStoreOptions,
+  ContextReducer,
   ActorSnapshot,
   ActorListener,
   Actor,

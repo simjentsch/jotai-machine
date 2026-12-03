@@ -105,6 +105,17 @@ const createMachine =
         const nextState = resolveSpec(spec, get, payload, get(contextAtom))
 
         if (nextState !== undefined) {
+          // The reducer only runs for a taken transition. Guards and resolvers
+          // above read the pre-event context; the partial commits here.
+          const reduced = createOptions.reducer?.(
+            get,
+            event,
+            payload,
+            get(contextAtom)
+          )
+          if (reduced) {
+            set(contextAtom, reduced)
+          }
           set(stateAtom, nextState)
           return nextState
         }
@@ -120,6 +131,7 @@ const createMachine =
       (get) => get(stateAtom),
       (get, set, event, payload, options) => {
         set(transitionAtomBase, event, payload)
+        // Explicit dispatch context wins over the reducer's partial.
         if (options?.context) {
           set(contextAtom, options.context)
         }
