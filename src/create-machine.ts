@@ -29,20 +29,15 @@ const createMachine =
     Initial extends MachineStatePrimitive,
     Context extends ContextData = Record<string, never>,
     const T extends Transitions<Context> = Transitions<Context>,
-    R extends ReducerMapInput<
+    R extends ReducerMapInput<Context, Initial | StatesOf<T>, EventsOf<T>> = ReducerMapInput<
       Context,
       Initial | StatesOf<T>,
       EventsOf<T>
-    > = ReducerMapInput<Context, Initial | StatesOf<T>, EventsOf<T>>,
+    >,
   >(
     initialState: Initial,
     transitions: T,
-    createOptions: CreateMachineOptions<
-      Context,
-      Initial | StatesOf<T>,
-      EventsOf<T>,
-      R
-    > = {}
+    createOptions: CreateMachineOptions<Context, Initial | StatesOf<T>, EventsOf<T>, R> = {}
   ): Machine<Initial | StatesOf<T>, MergeEvents<EventsOf<T>, R>, Context> =>
   (actorOptions: CreateActorOptions<Context> = {}) => {
     type State = Initial | StatesOf<T>
@@ -62,24 +57,15 @@ const createMachine =
       typeof reducerInput === 'function'
         ? reducerInput
         : reducerInput
-          ? createReducer<Context, State>(
-              reducerInput as unknown as ReducerMap<Context, State>
-            )
+          ? createReducer<Context, State>(reducerInput as unknown as ReducerMap<Context, State>)
           : undefined
 
     const isGuard = (
       candidate: unknown
     ): candidate is {
       target: State
-      when?: (
-        get: Getter,
-        payload: unknown,
-        context: Readonly<Context>
-      ) => boolean
-    } =>
-      typeof candidate === 'object' &&
-      candidate !== null &&
-      'target' in candidate
+      when?: (get: Getter, payload: unknown, context: Readonly<Context>) => boolean
+    } => typeof candidate === 'object' && candidate !== null && 'target' in candidate
 
     const resolveCandidate = (
       candidate: unknown,
@@ -121,11 +107,7 @@ const createMachine =
       return undefined
     }
 
-    const transitionAtomBase = atom<
-      State,
-      [event: EventName, payload?: unknown],
-      State
-    >(
+    const transitionAtomBase = atom<State, [event: EventName, payload?: unknown], State>(
       (get) => get(stateAtom),
       (get, set, event, payload) => {
         const currentState = get(stateAtom)

@@ -22,14 +22,11 @@ test('reducer: cart accumulates and removes line items', () => {
     'browsing',
     {
       browsing: {
-        ADD_ITEM: (_get, item: CartItem) =>
-          item.qty > 0 ? 'cart' : 'browsing',
+        ADD_ITEM: (_get, item: CartItem) => (item.qty > 0 ? 'cart' : 'browsing'),
       },
       cart: {
-        ADD_ITEM: (_get, item: CartItem) =>
-          item.qty > 0 ? 'cart' : 'browsing',
-        REMOVE_ITEM: (_get, payload: { sku: string }) =>
-          payload.sku ? 'cart' : 'cart',
+        ADD_ITEM: (_get, item: CartItem) => (item.qty > 0 ? 'cart' : 'browsing'),
+        REMOVE_ITEM: (_get, payload: { sku: string }) => (payload.sku ? 'cart' : 'cart'),
         CLEAR: 'browsing',
       },
     },
@@ -58,9 +55,7 @@ test('reducer: cart accumulates and removes line items', () => {
   ])
 
   store.set(machineAtom, 'REMOVE_ITEM', { sku: 'a' })
-  expect(store.get(machineAtom.contextAtom).items).toEqual([
-    { sku: 'b', price: 5, qty: 2 },
-  ])
+  expect(store.get(machineAtom.contextAtom).items).toEqual([{ sku: 'b', price: 5, qty: 2 }])
 
   store.set(machineAtom, 'CLEAR')
   expect(store.get(machineAtom)).toBe('browsing')
@@ -177,8 +172,7 @@ test('reducer: upload progress with an external config atom', () => {
     'uploading',
     {
       uploading: {
-        PROGRESS: (_get, _payload: { loaded: number; total: number }) =>
-          'uploading',
+        PROGRESS: (_get, _payload: { loaded: number; total: number }) => 'uploading',
         FAIL: (_get, _payload: { error: string; attempt: number }) => 'failed',
       },
       failed: {
@@ -245,14 +239,10 @@ test('reducer: auth session expiry via a clock atom', () => {
     'anonymous',
     {
       anonymous: {
-        LOGIN: (
-          _get,
-          _payload: { user: string; token: string; ttlMs: number }
-        ) => 'authenticated',
+        LOGIN: (_get, _payload: { user: string; token: string; ttlMs: number }) => 'authenticated',
       },
       authenticated: {
-        REFRESH: (_get, _payload: { token: string; ttlMs: number }) =>
-          'authenticated',
+        REFRESH: (_get, _payload: { token: string; ttlMs: number }) => 'authenticated',
         LOGOUT: 'anonymous',
       },
     },
@@ -336,9 +326,7 @@ test('reducer: playback counters use the transition to skip self-loops', () => {
           prev !== 'playing' ? { playCount: context.playCount + 1 } : undefined,
         // A completed loop only when looping and we were not already ended.
         ENDED: (_get, _payload, context, { prev }) =>
-          context.loop && prev !== 'ended'
-            ? { loopedCount: context.loopedCount + 1 }
-            : undefined,
+          context.loop && prev !== 'ended' ? { loopedCount: context.loopedCount + 1 } : undefined,
       },
     }
   )

@@ -1,12 +1,6 @@
 import type { WritableAtom } from 'jotai/vanilla'
 import type { ContextAtom, ContextData } from './context'
-import type {
-  DispatchArgs,
-  ExtractEvent,
-  ExtractState,
-  Machine,
-  MachineAtom,
-} from './machine'
+import type { DispatchArgs, ExtractEvent, ExtractState, Machine, MachineAtom } from './machine'
 
 // Any machine-like factory. Kept structurally loose (rather than
 // `Machine<any, any, any>`) because the per-event dispatch signature is
@@ -28,16 +22,17 @@ type ChildContext<T> =
         : C
     : never
 
-type UnionToIntersection<U> = (
-  U extends unknown ? (arg: U) => void : never
-) extends (arg: infer I) => void
+type UnionToIntersection<U> = (U extends unknown ? (arg: U) => void : never) extends (
+  arg: infer I
+) => void
   ? I
   : never
 
 // The parallel context is the merge (intersection) of every child context.
 // Context-less children contribute nothing.
-type MergedContext<TChildMachines extends ParallelChildMachines> =
-  UnionToIntersection<ChildContext<TChildMachines[keyof TChildMachines]>>
+type MergedContext<TChildMachines extends ParallelChildMachines> = UnionToIntersection<
+  ChildContext<TChildMachines[keyof TChildMachines]>
+>
 
 type ParallelContext<TChildMachines extends ParallelChildMachines> = [
   MergedContext<TChildMachines>,

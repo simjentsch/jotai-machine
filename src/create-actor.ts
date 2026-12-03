@@ -10,8 +10,7 @@ import type {
   MachineStatePrimitive,
 } from './types'
 
-const toArray = <T>(value: T | T[]): T[] =>
-  Array.isArray(value) ? value : [value]
+const toArray = <T>(value: T | T[]): T[] => (Array.isArray(value) ? value : [value])
 
 /**
  * Wrap a machine in a store-scoped actor. The actor owns one machine
@@ -60,9 +59,7 @@ const createActor = <
     }
   })
 
-  const dispatch = (
-    ...args: DispatchArgsWithContext<Events, Context>
-  ): State => {
+  const dispatch = (...args: DispatchArgsWithContext<Events, Context>): State => {
     const before = getState()
     pendingEvent = args[0] as EventName
     store.set(machineAtom.dispatch, ...args)
@@ -74,8 +71,7 @@ const createActor = <
     return getState()
   }
 
-  const matches = (states: State | State[]): boolean =>
-    toArray(states).includes(getState())
+  const matches = (states: State | State[]): boolean => toArray(states).includes(getState())
 
   const subscribe = (listener: ActorListener<State, Context>): (() => void) => {
     listeners.add(listener)

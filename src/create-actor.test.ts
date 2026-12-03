@@ -7,8 +7,7 @@ const machine = createMachine(
   'idling',
   {
     idling: {
-      SPEED_UP: (get, payload: { by: number }) =>
-        payload.by >= 10 ? 'fast' : 'slow',
+      SPEED_UP: (get, payload: { by: number }) => (payload.by >= 10 ? 'fast' : 'slow'),
     },
     slow: { SPEED_UP: 'fast', SLOW_DOWN: 'idling' },
     fast: { SLOW_DOWN: 'slow' },
@@ -148,9 +147,7 @@ test('matches and select derive atoms from the machine', () => {
   const machineAtom = machine()
 
   const isMoving = machineAtom.matches(['slow', 'fast'])
-  const speedLabel = machineAtom.select(
-    (state, context) => `${state}:${context.fastSpeed}`
-  )
+  const speedLabel = machineAtom.select((state, context) => `${state}:${context.fastSpeed}`)
 
   expect(store.get(isMoving)).toBe(false)
   expect(store.get(speedLabel)).toBe('idling:100')
