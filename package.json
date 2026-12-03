@@ -25,6 +25,7 @@
   "scripts": {
     "dev": "tsdown --watch",
     "build": "tsc --noEmit && tsdown",
+    "prepare-release": "node scripts/prepare-release.js",
     "test": "vitest",
     "lint": "eslint ./src --ext .ts"
   },
