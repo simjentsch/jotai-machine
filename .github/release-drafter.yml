@@ -40,9 +40,6 @@ categories:
   - title: '🏎 Performance improvements'
     labels:
       - 'performance'
-  - title: '🧰 Maintenance'
-    labels:
-      - 'chore'
 
 exclude-labels:
   - reverted
@@ -50,6 +47,7 @@ exclude-labels:
   - skip-changelog
   - invalid
   - test
+  - chore
 
 replacers:
   # Remove commit prefixes
