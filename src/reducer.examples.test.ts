@@ -125,7 +125,7 @@ test('reducer: signup form fields (types in reducer)', () => {
     'editing',
     {
       editing: {
-        SET_NAME: (_get, _payload)  => 'editing',
+        SET_NAME: (_get, _payload) => 'editing',
         SET_EMAIL: 'editing',
         ACCEPT: 'editing',
         SUBMIT: 'submitting',
